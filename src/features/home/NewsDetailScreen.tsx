@@ -1,5 +1,5 @@
 import { useParams } from 'react-router';
-import { Badge, List, ListRow, Loading, Monogram, GroupMark, NotFound, Screen, Section, useToast, HeaderButton } from '../../components';
+import { Badge, List, ListRow, Loading, Monogram, GroupMark, NotFound, Screen, Section, useToast, HeaderButton, Phrase } from '../../components';
 import { useQuery } from '../../data/RepositoryProvider';
 import { formatDateDot } from '../../domain/date';
 import { useDirectoryIndex } from '../../hooks/useDirectoryIndex';
@@ -29,7 +29,7 @@ export function NewsDetailScreen() {
             {formatDateDot(news.publishedAt.slice(0, 10))} {news.publishedAt.slice(11, 16)}
           </time>
         </p>
-        <h2 className={s.title}>{news.title}</h2>
+        <h2 className={s.title}><Phrase>{news.title}</Phrase></h2>
         <p className={s.lead}>{news.lead}</p>
         <div className={s.body}>
           {news.body.map((p, i) => (

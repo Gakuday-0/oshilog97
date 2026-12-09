@@ -1,5 +1,5 @@
 import { useParams } from 'react-router';
-import { GroupMark, List, ListRow, Loading, NotFound, Screen, Section } from '../../components';
+import { GroupMark, List, ListRow, Loading, NotFound, Screen, Section, Phrase } from '../../components';
 import { useQuery } from '../../data/RepositoryProvider';
 import { formatDateDot } from '../../domain/date';
 import { useTheme } from '../../design/ThemeProvider';
@@ -24,7 +24,7 @@ export function FeatureDetailScreen() {
             {formatDateDot(f.publishedAt.slice(0, 10))}
           </time>
         </p>
-        <h2 className={s.title}>{f.title}</h2>
+        <h2 className={s.title}><Phrase>{f.title}</Phrase></h2>
         <p className={s.lead}>{f.subtitle}</p>
         <ol className={s.chapters}>
           {f.sections.map((sec, i) => (

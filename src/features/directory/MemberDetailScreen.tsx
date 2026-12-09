@@ -1,5 +1,5 @@
 import { Link, useParams } from 'react-router';
-import { Badge, ChekiFrame, chekiSrc, KeyValueList, List, ListRow, Loading, Monogram, NotFound, OfficialLinks, Screen, Section, Swatch } from '../../components';
+import { Badge, ChekiFrame, chekiSrc, KeyValueList, List, ListRow, Loading, Monogram, NotFound, OfficialLinks, Screen, Section, Swatch, Phrase } from '../../components';
 import { useQuery } from '../../data/RepositoryProvider';
 import { daysUntilBirthday, formatDateDot, formatMonthDay, todayISO } from '../../domain/date';
 import { useDirectoryIndex } from '../../hooks/useDirectoryIndex';
@@ -36,7 +36,7 @@ export function MemberDetailScreen() {
           <Monogram name={m.name} color={m.color.hex} size="xl" label={`${m.name}（メンバーカラー ${m.color.name}）`} />
           <div className={s.heroText}>
             <p className={s.overline}>{g ? <Link to={`/directory/groups/${g.id}`}>{g.name}</Link> : '所属なし'}</p>
-            <h2 className={s.name}>{m.name}</h2>
+            <h2 className={s.name}><Phrase>{m.name}</Phrase></h2>
             <p className={s.kana}>{m.kana}</p>
           </div>
         </div>

@@ -16,3 +16,4 @@ export { Stat, StatGrid, KeyValueList, OfficialLinks, BarChart, ShareBars, linkL
 export { Calendar, type DayMark } from './Calendar';
 export { ChekiFrame, chekiSrc } from './ChekiFrame';
 export { Icon, type IconName } from './Icon';
+export { Phrase } from './Phrase';

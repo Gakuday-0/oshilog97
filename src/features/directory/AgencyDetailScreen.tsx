@@ -1,5 +1,5 @@
 import { useParams } from 'react-router';
-import { GroupMark, KeyValueList, List, ListRow, Loading, NotFound, OfficialLinks, Screen, Section } from '../../components';
+import { GroupMark, KeyValueList, List, ListRow, Loading, NotFound, OfficialLinks, Screen, Section, Phrase } from '../../components';
 import { useQuery } from '../../data/RepositoryProvider';
 import { prefectureName } from '../../domain/area';
 import { useDirectoryIndex } from '../../hooks/useDirectoryIndex';
@@ -18,7 +18,7 @@ export function AgencyDetailScreen() {
     <Screen title={a.name} back>
       <div className={s.hero}>
         <p className={s.overline}>事務所・{prefectureName(a.prefectureId)}</p>
-        <h2 className={s.name}>{a.name}</h2>
+        <h2 className={s.name}><Phrase>{a.name}</Phrase></h2>
         <p className={s.kana}>{a.kana}</p>
         <p className={s.desc}>{a.description}</p>
       </div>

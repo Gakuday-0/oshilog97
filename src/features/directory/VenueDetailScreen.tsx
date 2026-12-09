@@ -1,5 +1,5 @@
 import { useParams } from 'react-router';
-import { KeyValueList, List, ListRow, Loading, NotFound, OfficialLinks, Screen, Section } from '../../components';
+import { KeyValueList, List, ListRow, Loading, NotFound, OfficialLinks, Screen, Section, Phrase } from '../../components';
 import { useQuery } from '../../data/RepositoryProvider';
 import { prefectureName } from '../../domain/area';
 import { formatDateDot } from '../../domain/date';
@@ -25,7 +25,7 @@ export function VenueDetailScreen() {
     <Screen title={v.name} back>
       <div className={s.hero}>
         <p className={s.overline}>ライブハウス・{prefectureName(v.prefectureId)}</p>
-        <h2 className={s.name}>{v.name}</h2>
+        <h2 className={s.name}><Phrase>{v.name}</Phrase></h2>
         <p className={s.kana}>{v.kana}</p>
         <p className={s.desc}>{v.description}</p>
         <div className={s.mapBox} role="note">

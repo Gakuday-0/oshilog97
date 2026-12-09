@@ -5,12 +5,13 @@
 import { chromium, startPreview, urlFor } from './lib.mjs';
 
 const { base, stop } = await startPreview(4175);
-const browser = await chromium.launch();
+// 日付の入力欄を日本の表示（2026/12/09）にする（LANG で決まる）
+const browser = await chromium.launch({ args: ['--lang=ja-JP'], env: { ...process.env, LANG: 'ja_JP.UTF-8', LANGUAGE: 'ja' } });
 const results = [];
 const errors = [];
 
 async function fresh() {
-  const ctx = await browser.newContext({ viewport: { width: 375, height: 667 } });
+  const ctx = await browser.newContext({ locale: 'ja-JP', timezoneId: 'Asia/Tokyo', viewport: { width: 375, height: 667 } });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));

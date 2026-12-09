@@ -1,5 +1,5 @@
 import { Link, useParams } from 'react-router';
-import { Badge, KeyValueList, List, ListRow, Loading, Monogram, GroupMark, NotFound, OfficialLinks, Screen, Section, Swatch } from '../../components';
+import { Badge, KeyValueList, List, ListRow, Loading, Monogram, GroupMark, NotFound, OfficialLinks, Screen, Section, Swatch, Phrase } from '../../components';
 import { useQuery } from '../../data/RepositoryProvider';
 import { prefectureName } from '../../domain/area';
 import { formatDateDot } from '../../domain/date';
@@ -37,10 +37,10 @@ export function GroupDetailScreen() {
     <Screen title={g.name} back>
       <div className={s.hero}>
         <div className={s.heroTop}>
-          <GroupMark name={g.name} size="xl" />
+          <GroupMark name={g.name} size="lg" />
           <div className={s.heroText}>
             <p className={s.overline}>グループ・{prefectureName(g.prefectureId)}</p>
-            <h2 className={s.name}>{g.name}</h2>
+            <h2 className={s.name}><Phrase>{g.name}</Phrase></h2>
             <p className={s.kana}>{g.kana}</p>
           </div>
         </div>

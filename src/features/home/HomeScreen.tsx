@@ -1,5 +1,5 @@
 import { Link } from 'react-router';
-import { Badge, List, ListRow, Monogram, Screen, Section, Swatch } from '../../components';
+import { Badge, List, ListRow, Monogram, Screen, Section, Swatch, Phrase } from '../../components';
 import { useQuery } from '../../data/RepositoryProvider';
 import { upcomingBirthdays, recordTotalYen } from '../../domain/aggregate';
 import { daysBetween, daysUntilBirthday, formatDateDot, formatMonthDay, parseISO, todayISO, weekdayOf } from '../../domain/date';
@@ -66,7 +66,7 @@ export function HomeScreen() {
               {lead.category}
               <span className="num">{formatDateDot(lead.publishedAt.slice(0, 10), false)}</span>
             </span>
-            <span className={s.leadTitle}>{lead.title}</span>
+            <span className={s.leadTitle}><Phrase>{lead.title}</Phrase></span>
             <span className={s.leadText}>{lead.lead}</span>
           </Link>
         )}
@@ -156,7 +156,7 @@ export function HomeScreen() {
               <Link to={`/features/${f.id}`} className={s.feature}>
                 <img src={coverArt(f.id, theme.accent.fill[theme.base], theme.base === 'dark')} alt="" className={s.cover} />
                 <span className={s.kicker}>{f.kicker}</span>
-                <span className={s.featureTitle}>{f.title}</span>
+                <span className={s.featureTitle}><Phrase>{f.title}</Phrase></span>
                 <span className={s.featureSub}>{f.subtitle}</span>
               </Link>
             </li>

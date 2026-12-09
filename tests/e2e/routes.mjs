@@ -17,12 +17,13 @@ const SIZES = [
 ];
 const routes = routeList();
 const { base, stop } = await startPreview(4174);
-const browser = await chromium.launch();
+// 日付の入力欄を日本の表示（2026/12/09）にする（LANG で決まる）
+const browser = await chromium.launch({ args: ['--lang=ja-JP'], env: { ...process.env, LANG: 'ja_JP.UTF-8', LANGUAGE: 'ja' } });
 const problems = [];
 let checked = 0;
 try {
   for (const size of SIZES) {
-    const ctx = await browser.newContext({ viewport: { width: size.w, height: size.h }, deviceScaleFactor: 1 });
+    const ctx = await browser.newContext({ locale: 'ja-JP', timezoneId: 'Asia/Tokyo', viewport: { width: size.w, height: size.h }, deviceScaleFactor: 1 });
     const page = await ctx.newPage();
     const errors = [];
     page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
