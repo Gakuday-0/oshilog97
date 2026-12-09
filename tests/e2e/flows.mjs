@@ -86,8 +86,7 @@ await step('チェキ：見本の画像 → 編集 → 情報 → 登録 → 詳
   await page.getByRole('dialog').getByRole('button', { name: /選んで閉じる/ }).click();
   await page.getByRole('button', { name: '登録する' }).click();
   await page.waitForURL(/#\/cheki\/(?!new)[^/]+$/);
-  const text = await page.locator('main').innerText();
-  expect(text.includes('天野 そら'), '詳細にメンバー名がない');
+  await page.locator('main').getByText('天野 そら').first().waitFor({ timeout: 3000 });
   await go('/cheki');
   await page.waitForTimeout(300);
   const after = await page.locator('a[href^="#/cheki/"]').count();
@@ -100,8 +99,8 @@ await step('推し活：参戦を記録 → 詳細に金額 → 一覧に出る'
   await page.getByLabel('チケット').fill('3000');
   await page.getByRole('button', { name: '記録する' }).click();
   await page.waitForURL(/#\/activity\/records\/(?!new)[^/]+$/);
-  const text = await page.locator('main').innerText();
-  expect(text.includes('テスト公演') && text.includes('¥3,000'), '詳細に名前か金額がない');
+  await page.locator('main').getByText('テスト公演').first().waitFor({ timeout: 3000 });
+  expect((await page.locator('main').innerText()).includes('¥3,000'), '詳細に金額がない');
   await go('/activity');
   await page.getByText('テスト公演').first().waitFor({ timeout: 3000 });
 });
