@@ -13,9 +13,11 @@ const TTL_MS = 7 * 24 * 60 * 60 * 1000;
 interface Stored<T> {
   v: T;
   savedAt: number;
+  /** 下書きのもとにした保存データの版（updatedAt） */
+  base?: string;
 }
 
-function readStored<T>(storageKey: string): T | undefined {
+function readStoredFull<T>(storageKey: string): Stored<T> | undefined {
   try {
     const raw = localStorage.getItem(storageKey);
     if (!raw) return undefined;
@@ -24,10 +26,13 @@ function readStored<T>(storageKey: string): T | undefined {
       localStorage.removeItem(storageKey);
       return undefined;
     }
-    return s.v;
+    return s;
   } catch {
     return undefined;
   }
+}
+function readStored<T>(storageKey: string): T | undefined {
+  return readStoredFull<T>(storageKey)?.v;
 }
 
 /** 保存していない入力の続きがあるか */
@@ -54,44 +59,97 @@ export function clearAllDrafts(): void {
   }
 }
 
-export function useDraft<T>(key: string, initial: T | undefined) {
+/**
+ * base：編集のもとにした保存データの版（updatedAt。新しく作るときは無し）。
+ * 下書きを作ったあとで保存データが変わっていたら conflict が true になる（ほかの画面・端末で変わった）。
+ * 画面は「保存した内容を使う（takeSaved）」「この下書きを使う（keepDraft）」を選ばせる。保存のときは base を ifUpdatedAt に渡す。
+ * まだ何も入力していない（下書きもない）ときに保存データが変わったら、黙って新しい内容にする。
+ */
+export function useDraft<T>(key: string, initial: T | undefined, base?: string) {
   const storageKey = draftKey(key);
-  const read = (): T | undefined => readStored<T>(storageKey);
-  const [restored] = useState(() => read());
-  const [value, setValue] = useState<T | undefined>(() => restored ?? initial);
+  const [stored] = useState(() => readStoredFull<T>(storageKey));
+  const [restored, setRestored] = useState(stored !== undefined);
+  const [value, setValue] = useState<T | undefined>(() => stored?.v ?? initial);
   const [saveFailed, setSaveFailed] = useState(false);
   const keyRef = useRef(storageKey);
   keyRef.current = storageKey;
+  /** この下書きがもとにした版 */
+  const draftBase = useRef<string | undefined>(stored ? stored.base : base);
+  /** 入力したか（下書きを読んだときも「入力した」とみなす） */
+  const touched = useRef(stored !== undefined);
+  const [, rerender] = useState(0);
+
+  const write = (n: T) => {
+    try {
+      localStorage.setItem(keyRef.current, JSON.stringify({ v: n, savedAt: Date.now(), base: draftBase.current } satisfies Stored<T>));
+      setSaveFailed(false);
+    } catch {
+      // 覚えられなくても入力は続けられる（画面で「続きを覚えられません」と知らせる）
+      setSaveFailed(true);
+    }
+  };
 
   // 初期値（編集のときは読み込んだ記録）が後から来たら入れる。続きがあればそちらを優先
   const hadInitial = useRef(initial !== undefined);
   useEffect(() => {
     if (!hadInitial.current && initial !== undefined) {
       hadInitial.current = true;
-      setValue((v) => v ?? read() ?? initial);
+      setValue((v) => v ?? readStored<T>(keyRef.current) ?? initial);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initial]);
 
+  // 保存データの版が変わった：まだ入力していなければ新しい内容にする。入力していれば conflict で知らせる
+  useEffect(() => {
+    if (base === undefined) return;
+    if (draftBase.current === undefined) {
+      draftBase.current = base;
+      return;
+    }
+    if (draftBase.current !== base && !touched.current && initial !== undefined) {
+      draftBase.current = base;
+      setValue(initial);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [base]);
+
   const update = useCallback((next: T | ((v: T) => T)) => {
+    touched.current = true;
     setValue((v) => {
       const n = typeof next === 'function' ? (next as (v: T) => T)(v as T) : next;
-      try {
-        localStorage.setItem(keyRef.current, JSON.stringify({ v: n, savedAt: Date.now() } satisfies Stored<T>));
-        setSaveFailed(false);
-      } catch {
-        // 覚えられなくても入力は続けられる（画面で「続きを覚えられません」と知らせる）
-        setSaveFailed(true);
-      }
+      write(n);
       return n;
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  /** 下書きを消す（保存した・元に戻した）。このあと保存データが変わったら、黙って新しい内容にする */
   const clear = useCallback(() => {
+    touched.current = false;
     try {
       localStorage.removeItem(keyRef.current);
     } catch {
       /* 何もしない */
     }
   }, []);
-  return { value, setValue: update, clear, restored: restored !== undefined, saveFailed };
+  const conflict = touched.current && base !== undefined && draftBase.current !== undefined && draftBase.current !== base;
+  /** 保存した（新しい）内容を使う：下書きを捨てて、いまの保存データに戻す */
+  const takeSaved = useCallback(() => {
+    clear();
+    draftBase.current = base;
+    touched.current = false;
+    setRestored(false);
+    if (initial !== undefined) setValue(initial);
+    rerender((n) => n + 1);
+  }, [base, initial, clear]);
+  /** この下書きを使う：新しい保存データの上に、この下書きで保存してよいことにする */
+  const keepDraft = useCallback(() => {
+    draftBase.current = base;
+    setValue((v) => {
+      if (v !== undefined) write(v);
+      return v;
+    });
+    rerender((n) => n + 1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [base]);
+  return { value, setValue: update, clear, restored, saveFailed, conflict, takeSaved, keepDraft, base: draftBase.current };
 }

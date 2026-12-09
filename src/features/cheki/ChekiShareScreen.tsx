@@ -8,7 +8,7 @@ import type { Cheki } from '../../domain/types';
 import { useChekiImage } from '../../hooks/useChekiImage';
 import { useDirectoryIndex } from '../../hooks/useDirectoryIndex';
 import { buildSharePayload, SHARE_DEFAULT, shareFileName, type ShareFacts, type ShareLayout, type ShareVisibility } from '../../lib/chekiShare';
-import { groupOn, nameOn } from '../../domain/member';
+import { chekiMemberGroup, nameOn } from '../../domain/member';
 import { downloadDataUrl, shareContent } from '../../lib/platform';
 import { drawShareCard } from './imageTools';
 import { kindLabel } from './labels';
@@ -48,7 +48,7 @@ function ShareBody({ c }: { c: Cheki }) {
   const venue = idx.venue(c.venueId);
   // 撮った日の活動名・所属（改名・移籍のあとでも、当時の名前で出す）
   const facts: ShareFacts = {
-    members: members.map((m) => ({ name: nameOn(m, c.takenOn), group: idx.group(groupOn(m, c.takenOn, c.groupId ? [c.groupId] : []))?.name })),
+    members: members.map((m) => ({ name: nameOn(m, c.takenOn), group: idx.group(chekiMemberGroup(m, c))?.name })),
     dateText: formatDateDot(c.takenOn),
     kindText: kindLabel(c.kind),
     eventName: c.eventName,

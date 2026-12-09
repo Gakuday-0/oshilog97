@@ -26,6 +26,7 @@ import type {
   UserProfile,
   Venue,
 } from '../domain/types';
+import type { ChekiMoneyChoices } from '../domain/aggregate';
 
 export interface DirectoryQuery {
   q?: string;
@@ -107,7 +108,14 @@ export interface OshiRepository {
 }
 
 /** 新しいチェキ（画像の保存場所のキーは窓口が決める） */
-export type NewCheki = Omit<Cheki, 'id' | 'createdAt' | 'imageKey' | 'thumbKey'>;
+export type NewCheki = Omit<Cheki, 'id' | 'createdAt' | 'updatedAt' | 'imageKey' | 'thumbKey'>;
+/**
+ * 書き換えるときの条件。ifUpdatedAt を付けると、保存されている updatedAt（無ければ createdAt）が同じときだけ書き換え、
+ * ちがえば ConflictError を返す（ほかの画面・端末の変更を黙って上書きしない）。
+ */
+export interface UpdateOptions {
+  ifUpdatedAt?: string;
+}
 /** 保存する画像（data URL）。thumb は一覧用の小さい画像 */
 export interface ChekiImageInput {
   full: string;
@@ -141,11 +149,12 @@ export interface ChekiFacets {
   tags: { tag: string; count: number }[];
 }
 /**
- * チェキを保存するときに、参戦記録のチェキ代もあわせて直す（同じ書き込みの中で行う）。
- * つなぐときに「記録のチェキ代に足す」、外すときに「記録のチェキ代から引く」を選んだ場合に使う。
+ * チェキを保存するときの、参戦記録のチェキ代の扱い（画面で選んだもの。無ければ決まりどおり）。
+ * 保存では、最新のデータで planChekiMoney（domain/aggregate）を使い、記録のチェキ代とチェキの includedYen を同じ書き込みの中で直す。
+ * Supabase では、この計算と書き込みを1つの関数（RPC）の中で行う。
  */
-export interface ChekiSaveOptions {
-  adjustRecordYen?: { recordId: ID; deltaYen: number }[];
+export interface ChekiSaveOptions extends UpdateOptions {
+  money?: ChekiMoneyChoices;
 }
 export interface ChekiRepository {
   list(opts?: ChekiListQuery): Promise<Cheki[]>;
@@ -171,18 +180,19 @@ export interface ChekiRepository {
   tags(): Promise<{ tag: string; count: number }[]>;
 }
 
-export type NewRecord = Omit<AttendanceRecord, 'id' | 'createdAt'>;
-export type NewExpense = Omit<Expense, 'id' | 'createdAt'>;
+export type NewRecord = Omit<AttendanceRecord, 'id' | 'createdAt' | 'updatedAt'>;
+export type NewExpense = Omit<Expense, 'id' | 'createdAt' | 'updatedAt'>;
 export interface ActivityRepository {
   listRecords(opts?: { from?: string; to?: string }): Promise<AttendanceRecord[]>;
   getRecord(id: ID): Promise<AttendanceRecord | undefined>;
+  /** 保存の前に値を確かめる（おかしければ ValidationError。内訳の合計が撮影した枚数より多い、など） */
   createRecord(input: NewRecord): Promise<AttendanceRecord>;
-  updateRecord(id: ID, patch: Partial<NewRecord>): Promise<AttendanceRecord>;
+  updateRecord(id: ID, patch: Partial<NewRecord>, opts?: UpdateOptions): Promise<AttendanceRecord>;
   removeRecord(id: ID): Promise<void>;
   listExpenses(opts?: { from?: string; to?: string }): Promise<Expense[]>;
   getExpense(id: ID): Promise<Expense | undefined>;
   createExpense(input: NewExpense): Promise<Expense>;
-  updateExpense(id: ID, patch: Partial<NewExpense>): Promise<Expense>;
+  updateExpense(id: ID, patch: Partial<NewExpense>, opts?: UpdateOptions): Promise<Expense>;
   removeExpense(id: ID): Promise<void>;
 }
 
@@ -192,8 +202,11 @@ export interface StorageStatus {
    * ok：問題なし
    * corrupt：保存データが壊れていて読めなかった（元のデータは別に保管してある）
    * newer：新しい版のアプリで保存されたデータで、この版では読めない（上書きしない）
+   * partial：読めない行が一部あった（その行だけを外して開いた。元のデータは別に保管してある）
    */
-  state: 'ok' | 'corrupt' | 'newer';
+  state: 'ok' | 'corrupt' | 'newer' | 'partial';
+  /** partial のとき、外した行の数 */
+  dropped?: number;
   /** 保管した元のデータの場所の名前（書き出しで使う） */
   backupKey?: string;
   detectedAt?: string;
@@ -213,8 +226,19 @@ export interface UserRepository {
   exportBackup(): Promise<string | undefined>;
   /** 知らせを閉じる（保管した元のデータは消さない） */
   dismissStorageIssue(): Promise<void>;
-  /** 仮データに戻す／空にする。チェキの画像（元の画像・小さい画像）も保管庫から消す */
-  reset(mode: 'sample' | 'empty'): Promise<void>;
+  /**
+   * 仮データに戻す／空にする。チェキの画像（元の画像・小さい画像）も保管庫から消す。
+   * 読めなかった記録を保管しているあいだは、その記録の画像を守るため、いまの記録の画像だけを消す。
+   * imagesCleared が false なら、消せなかった画像がある（次に開いたとき、もう一度片付ける）。
+   */
+  reset(mode: 'sample' | 'empty'): Promise<{ imagesCleared: boolean }>;
+  /**
+   * 保管している「読めなかった記録」を消す（利用者が書き出し・確認を終えたあと）。
+   * 消すと、その記録だけが使っていたチェキの画像も片付けの対象になる。
+   */
+  discardBackups(): Promise<void>;
+  /** 保管している「読めなかった記録」があるか */
+  hasBackups(): Promise<boolean>;
   /** 書き込みができる状態か（新しい版のデータを読んだとき・保管に失敗したときは false） */
   isWritable(): Promise<boolean>;
 }

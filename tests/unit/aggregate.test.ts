@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { linkPriceChange, memberChekiCounts, monthlySeries, normalizeShots, overlapsRecord, recordTotalYen, summarize, toExpenseLines, unassignedChekiCount, upcomingBirthdays, yearRange } from '../../src/domain/aggregate';
+import { chekiIncludedYen, planChekiMoney, recordChekiRoom, memberChekiCounts, monthlySeries, normalizeShots, overlapsRecord, recordTotalYen, summarize, toExpenseLines, unassignedChekiCount, upcomingBirthdays, yearRange } from '../../src/domain/aggregate';
 import { groupOn, groupsOn, isCurrentMemberOf, memberGroupIds, nameOn, wasMemberOf } from '../../src/domain/member';
 import { monthMatrix, daysUntilBirthday } from '../../src/domain/date';
 import { kanaRow, normalizeForSearch } from '../../src/domain/format';
@@ -73,11 +73,70 @@ describe('集計', () => {
   it('チェキをつなぐ・外すときの金額の影響', () => {
     const a = rec({ id: 'a' });
     const b = rec({ id: 'b' });
-    expect(linkPriceChange(1500, undefined, a)).toEqual({ link: { record: a, price: 1500 } });
-    expect(linkPriceChange(1500, a, undefined)).toEqual({ unlink: { record: a, price: 1500 } });
-    expect(linkPriceChange(1500, a, b)).toEqual({ link: { record: b, price: 1500 }, unlink: { record: a, price: 1500 } });
-    expect(linkPriceChange(1500, a, a)).toBeUndefined();
-    expect(linkPriceChange(0, undefined, a)).toBeUndefined();
+    // つなぐ：記録のチェキ代0円 → 足すのが既定
+    const p1 = planChekiMoney({ priceYen: 1500, recordId: 'a', records: [a, b], chekis: [] });
+    expect(p1.link).toMatchObject({ price: 1500, room: 0, add: true });
+    expect(p1.adjust).toEqual([{ recordId: 'a', deltaYen: 1500 }]);
+    expect(p1.includedYen).toBe(1500);
+    // 0円のチェキは何もしない
+    expect(planChekiMoney({ priceYen: 0, recordId: 'a', records: [a], chekis: [] })).toMatchObject({ adjust: [], includedYen: 0 });
+    // つないでいない
+    expect(planChekiMoney({ priceYen: 1500, recordId: undefined, records: [a], chekis: [] })).toMatchObject({ adjust: [], includedYen: undefined, extraYen: 1500 });
+  });
+  it('同じ記録に2枚続けてつないでも、2枚目の金額が消えない（N23）', () => {
+    // 記録のチェキ代0円 → 1枚目で1,500円足す → 2枚目も「入っていない」ので足すのが既定
+    const a1 = rec({ id: 'a', chekiYen: 1500 });
+    const first = ck({ id: 'c1', recordId: 'a', priceYen: 1500, includedYen: 1500 });
+    const p2 = planChekiMoney({ priceYen: 1500, recordId: 'a', records: [a1], chekis: [first] });
+    expect(p2.link).toMatchObject({ room: 0, add: true });
+    expect(p2.adjust).toEqual([{ recordId: 'a', deltaYen: 1500 }]);
+    // 記録に先に3,000円入れていたら、2枚とも「もう入っている」
+    const a2 = rec({ id: 'a', chekiYen: 3000 });
+    const q2 = planChekiMoney({ priceYen: 1500, recordId: 'a', records: [a2], chekis: [first] });
+    expect(q2.link).toMatchObject({ room: 1500, add: false });
+    expect(q2.adjust).toEqual([]);
+    expect(q2.includedYen).toBe(1500);
+    // 足さないを選んでも、入りきらない分は別に数える（集計から消えない）
+    const k = planChekiMoney({ priceYen: 1500, recordId: 'a', records: [a1], chekis: [first], choices: { link: 'keep' } });
+    expect(k).toMatchObject({ includedYen: 0, extraYen: 1500, adjust: [] });
+  });
+  it('外すときは、このチェキの分として記録に入れた額だけ引く（N24）', () => {
+    const a = rec({ id: 'a', chekiYen: 5000 });
+    // 記録に入れていない（includedYen 0）チェキを外しても、関係のないチェキ代は引かない
+    const notIn = ck({ id: 'c', recordId: 'a', priceYen: 1500, includedYen: 0 });
+    const n = planChekiMoney({ before: notIn, priceYen: 1500, recordId: undefined, records: [a], chekis: [notIn] });
+    expect(n.adjust).toEqual([]);
+    expect(n.unlink).toBeUndefined();
+    const half = ck({ id: 'c', recordId: 'a', priceYen: 1500, includedYen: 700 });
+    const p = planChekiMoney({ before: half, priceYen: 1500, recordId: undefined, records: [a], chekis: [half] });
+    expect(p.unlink).toMatchObject({ amount: 700, subtract: true });
+    expect(p.adjust).toEqual([{ recordId: 'a', deltaYen: -700 }]);
+    // 別の記録へつなぎ直す：前から引いて、先に足す
+    const b = rec({ id: 'b', chekiYen: 0 });
+    const m = planChekiMoney({ before: half, priceYen: 1500, recordId: 'b', records: [a, b], chekis: [half] });
+    expect(m.adjust).toEqual([{ recordId: 'a', deltaYen: -700 }, { recordId: 'b', deltaYen: 1500 }]);
+  });
+  it('つないだまま金額を変えたら、記録のチェキ代も同じだけ直すのが既定（N33）', () => {
+    const a = rec({ id: 'a', chekiYen: 1500 });
+    const c = ck({ id: 'c', recordId: 'a', priceYen: 1500, includedYen: 1500 });
+    const up = planChekiMoney({ before: c, priceYen: 2000, recordId: 'a', records: [a], chekis: [c] });
+    expect(up.sync).toMatchObject({ before: 1500, after: 2000, delta: 500, apply: true });
+    expect(up.adjust).toEqual([{ recordId: 'a', deltaYen: 500 }]);
+    const keep = planChekiMoney({ before: c, priceYen: 2000, recordId: 'a', records: [a], chekis: [c], choices: { sync: 'keep' } });
+    expect(keep).toMatchObject({ adjust: [], includedYen: 1500, extraYen: 500 });
+    // 金額もつなぎ先も同じなら、何もしない
+    expect(planChekiMoney({ before: c, priceYen: 1500, recordId: 'a', records: [a], chekis: [c] })).toMatchObject({ adjust: [], includedYen: 'unchanged' });
+  });
+  it('前の版のデータ（includedYen なし）は、金額がまるごと記録に入っているとみなす（集計は変わらない）', () => {
+    const old = ck({ id: 'c', recordId: 'a', priceYen: 1500 });
+    expect(chekiIncludedYen(old)).toBe(1500);
+    expect(chekiIncludedYen({ priceYen: 1500 })).toBe(0);
+    expect(recordChekiRoom(rec({ id: 'a', chekiYen: 2000 }), [old])).toBe(500);
+    const s = summarize([rec({ id: 'a', chekiYen: 2000 })], [], '2026-01-01', '2026-12-31', [old]);
+    expect(s.totalYen).toBe(2000);
+    // 記録に入っていない分は、集計に足す
+    const s2 = summarize([rec({ id: 'a', chekiYen: 2000 })], [], '2026-01-01', '2026-12-31', [{ ...old, includedYen: 500 }]);
+    expect(s2.totalYen).toBe(3000);
   });
   it('同じ日の記録と重なりそうな支出を見つける', () => {
     const rs = [rec({ id: 'a', date: '2026-01-05', chekiYen: 3000 })];
@@ -163,5 +222,21 @@ describe('日付と文字', () => {
   it('検索の正規化：カタカナ・全角英字・空白を揃える', () => {
     expect(normalizeForSearch('ネオン ランタン')).toBe(normalizeForSearch('ねおんらんたん'));
     expect(normalizeForSearch('ＭＩＯ')).toBe('mio');
+  });
+});
+
+describe('チェキに写った人の当時の所属', () => {
+  const m = (p: Partial<Member>): Member => ({ id: 'm', name: 'A', groupId: 'g2', color: { name: '', hex: '#000' }, affiliations: [], ...p }) as Member;
+  it('兼任の人は、チェキに覚えた所属を使う。覚えていなければチェキのグループを先に', async () => {
+    const { chekiMemberGroup } = await import('../../src/domain/member');
+    const both = m({ affiliations: [{ groupId: 'g1', role: 'member', from: '2026-01-01' }, { groupId: 'g2', role: 'concurrent', from: '2026-01-01' }] as Member['affiliations'] });
+    expect(chekiMemberGroup(both, { takenOn: '2026-05-01', memberGroups: { m: 'g2' } })).toBe('g2');
+    expect(chekiMemberGroup(both, { takenOn: '2026-05-01', groupId: 'g2' })).toBe('g2');
+    expect(chekiMemberGroup(both, { takenOn: '2026-05-01' })).toBe('g1');
+  });
+  it('撮った日の所属がわからないときは、いまのグループを出さない', async () => {
+    const { chekiMemberGroup } = await import('../../src/domain/member');
+    const later = m({ affiliations: [{ groupId: 'g2', role: 'member', from: '2026-06-01' }] as Member['affiliations'] });
+    expect(chekiMemberGroup(later, { takenOn: '2026-05-01' })).toBe('');
   });
 });

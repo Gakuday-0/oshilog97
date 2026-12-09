@@ -179,7 +179,14 @@ export interface Cheki {
   /** 一覧用の小さい画像のキー（無ければ imageKey を使う） */
   thumbKey?: string;
   memberIds: ID[];
+  /** このチェキのグループ（アルバムの見出しなどに使う1つ） */
   groupId?: ID;
+  /**
+   * 写っているメンバーごとの、撮った日の所属（メンバーの ID → グループの ID）。
+   * 2つのグループのメンバーが写ったチェキや、兼任の人のチェキで「どのグループとして写ったか」を残す。
+   * Supabase では cheki_members.group_id。無いメンバーは、撮った日の代表の所属（groupOn）で出す。
+   */
+  memberGroups?: Record<ID, ID>;
   takenOn: ISODate;
   eventName: string;
   venueId?: ID;
@@ -190,10 +197,19 @@ export interface Cheki {
    * 記録につながっていないときだけ、支出（チェキ）として集計に入る。
    */
   priceYen?: number;
+  /**
+   * この1枚の金額のうち、つないだ参戦記録の「チェキ代」に入っている金額（0〜priceYen）。
+   * 集計では、入っていない残り（priceYen − includedYen）だけを支出（チェキ）として足す。
+   * 無いときは priceYen と同じ（前の版のデータ：つないだチェキの金額は記録に入っているとみなしていた）。
+   * 記録につないでいないときは使わない（金額はまるごと支出）。
+   */
+  includedYen?: number;
   memo: string;
   tags: string[];
   edit?: ChekiEdit;
   createdAt: ISODateTime;
+  /** 最後に変えた日時（ほかの画面・端末の変更を上書きしないために使う） */
+  updatedAt?: ISODateTime;
 }
 
 /** チェキの内訳の1行（同じ顔ぶれで撮った実物の枚数） */
@@ -222,12 +238,18 @@ export interface AttendanceRecord {
    * 内訳の合計（実物）は chekiCount を超えない。足りない分は「メンバー未設定」。
    */
   chekiShots: ChekiShot[];
+  /**
+   * 前の版の内訳（メンバーごとの延べ枚数）で、実物の枚数と合わず内訳に直せなかったもの。
+   * 勝手に枚数を増やさないよう、そのまま残して、利用者に内訳を入れ直してもらう（入れ直して保存すると消える）。
+   */
+  legacyChekiByMember?: { memberId: ID; count: number }[];
   chekiYen: number;
   goodsYen: number;
   transportYen: number;
   otherYen: number;
   memo: string;
   createdAt: ISODateTime;
+  updatedAt?: ISODateTime;
 }
 
 export type ExpenseCategory = 'ticket' | 'cheki' | 'goods' | 'transport' | 'online' | 'gift' | 'other';
@@ -242,6 +264,7 @@ export interface Expense {
   memberId?: ID;
   memo: string;
   createdAt: ISODateTime;
+  updatedAt?: ISODateTime;
 }
 
 /* ---------- マイページ ---------- */

@@ -784,3 +784,15 @@
 .moreWrap {
   margin: var(--sp-4) var(--gutter) 0;
 }
+
+/* 画像を引けなかったとき（署名つき URL の期限切れ・通信の失敗。自動でも引き直している） */
+.imageFailed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  margin: var(--sp-2) 0 0;
+  font-size: var(--fs-sm);
+  color: var(--c-text-2);
+}

@@ -22,6 +22,7 @@ import {
 import { useMutation, useQuery } from '../../data/RepositoryProvider';
 import { formatDateDot } from '../../domain/date';
 import { yen } from '../../domain/format';
+import { chekiIncludedYen } from '../../domain/aggregate';
 import type { Cheki } from '../../domain/types';
 import { useChekiImage } from '../../hooks/useChekiImage';
 import { useDirectoryIndex } from '../../hooks/useDirectoryIndex';
@@ -31,7 +32,7 @@ import { kindLabel } from './labels';
 import { COUNT_LABEL, ChekiView } from './parts';
 import s from './cheki.module.css';
 import { userMessage } from '../../data/errors';
-import { groupOn, nameOn } from '../../domain/member';
+import { chekiMemberGroup, nameOn } from '../../domain/member';
 
 /** チェキの詳細 */
 export function ChekiDetailScreen() {
@@ -67,7 +68,7 @@ function DetailBody({ c, created, menu, onCloseMenu }: { c: Cheki; created: bool
   const venue = idx.venue(c.venueId);
   // 撮った日の活動名・所属（改名・移籍のあとでも当時の名前で出し、いまの名前を添える）
   const thenName = (m: (typeof members)[number]) => nameOn(m, c.takenOn);
-  const thenGroup = (m: (typeof members)[number]) => idx.group(groupOn(m, c.takenOn, c.groupId ? [c.groupId] : []))?.name;
+  const thenGroup = (m: (typeof members)[number]) => idx.group(chekiMemberGroup(m, c))?.name;
   const names = members.map(thenName).join('・') || 'メンバー未設定';
   const e = c.edit;
 
@@ -148,7 +149,7 @@ function DetailBody({ c, created, menu, onCloseMenu }: { c: Cheki; created: bool
                 key={m.id}
                 leading={<Monogram name={m.name} color={m.color.hex} size="sm" />}
                 title={thenName(m)}
-                meta={[thenGroup(m), thenName(m) !== m.name ? `いまは「${m.name}」` : ''].filter(Boolean).join('・')}
+                meta={[thenGroup(m) ?? '撮った日の所属はわかりません', thenName(m) !== m.name ? `いまは「${m.name}」` : ''].filter(Boolean).join('・')}
                 to={`/directory/members/${m.id}`}
               />
             ))}
@@ -170,7 +171,7 @@ function DetailBody({ c, created, menu, onCloseMenu }: { c: Cheki; created: bool
               v: c.priceYen ? (
                 <span>
                   <span className="num">{yen(c.priceYen)}</span>
-                  <small className={s.kvNote}>{c.recordId ? '参戦記録のチェキ代に含まれます' : '支出（チェキ）として集計に入ります'}</small>
+                  <small className={s.kvNote}>{priceNote(c)}</small>
                 </span>
               ) : (
                 '—'
@@ -270,4 +271,14 @@ function DetailBody({ c, created, menu, onCloseMenu }: { c: Cheki; created: bool
       </Sheet>
     </>
   );
+}
+
+/** 金額をどう数えているか（チェキ1枚ごとに、記録のチェキ代に入れた額を覚えている） */
+function priceNote(c: Cheki): string {
+  if (!c.recordId) return '支出（チェキ）として集計に入ります';
+  const inside = chekiIncludedYen(c);
+  const price = c.priceYen ?? 0;
+  if (inside >= price) return '参戦記録のチェキ代に含まれます';
+  if (inside === 0) return '参戦記録のチェキ代とは別に、支出（チェキ）として集計に入ります';
+  return `${yen(inside)} は参戦記録のチェキ代に含まれ、残りの ${yen(price - inside)} は別に集計に入ります`;
 }

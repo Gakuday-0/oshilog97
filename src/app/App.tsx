@@ -1,4 +1,5 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
+import { cleanupDraftImages } from '../features/cheki/draftStore';
 import { createHashRouter, RouterProvider, useRouteError } from 'react-router';
 import { RepositoryProvider } from '../data/RepositoryProvider';
 import { createMockRepositories } from '../data/mock/mockRepositories';
@@ -49,6 +50,10 @@ export function createAppRouter() {
 export function App({ repos }: { repos?: Repositories }) {
   const r = useMemo(() => repos ?? createMockRepositories(), [repos]);
   const router = useMemo(() => createAppRouter(), []);
+  // 開いたときに、期限の切れた・やめた「チェキの追加の途中」の画像を片付ける（端末に残り続けないように）
+  useEffect(() => {
+    void cleanupDraftImages();
+  }, []);
   return (
     <RepositoryProvider repos={r}>
       <SettingsProvider>

@@ -24,7 +24,7 @@ import { useChekiImage } from '../../hooks/useChekiImage';
 import { formatDateDot } from '../../domain/date';
 import { yen } from '../../domain/format';
 import { memberChekiCounts, recordChekiTaken, recordTotalYen, unassignedChekiCount } from '../../domain/aggregate';
-import type { Cheki } from '../../domain/types';
+import type { Cheki, ID } from '../../domain/types';
 import s from './activity.module.css';
 
 /** 参戦記録の詳細：費用の内訳・出演・その日のチェキ・メモ */
@@ -82,6 +82,8 @@ export function RecordDetailScreen() {
   // メンバーごとの延べ枚数（2人で写った1枚は、それぞれに1枚）と、複数人で写ったものの行
   const byMember = [...memberChekiCounts(record)].map(([memberId, count]) => ({ memberId, count }));
   const together = record.chekiShots.filter((x) => x.memberIds.length >= 2 && x.count > 0);
+  // メンバー未設定のうち、アルバムのチェキでメンバーがわかる枚数（内訳に入っていない顔ぶれの分）
+  const albumKnown = albumKnownCount(record.chekiShots, chekis, unassigned);
 
   return (
     <Screen title="参戦記録" back actions={<HeaderButton icon="edit" label="編集する" to={`/activity/records/${record.id}/edit`} />}>
@@ -202,6 +204,18 @@ export function RecordDetailScreen() {
             )}
           </ul>
         )}
+        {albumKnown > 0 && (
+          <p className={s.countNote}>
+            メンバー未設定のうち <b className="num">{albumKnown}</b>枚は、アルバムのチェキでメンバーがわかります。
+            <Link to={`/activity/records/${record.id}/edit`}>編集</Link>の「アルバムのチェキから内訳を入れる」で入れられます。
+          </p>
+        )}
+        {record.legacyChekiByMember && record.legacyChekiByMember.length > 0 && (
+          <p className={s.countNote}>
+            前の版で入れたメンバーごとの枚数：{record.legacyChekiByMember.map((x) => `${dir.member(x.memberId)?.name ?? 'メンバー'} ${x.count}枚`).join('・')}
+            （合計が撮影した枚数より多く、いっしょに写った枚数がわからないため、内訳に移していません）
+          </p>
+        )}
         {chekis.length ? (
           <div className={s.chekiGrid}>
             {chekis.map((c) => (
@@ -273,4 +287,15 @@ function ChekiThumb({ c, dir }: { c: Cheki; dir: DirectoryIndex }) {
       <ChekiFrame size="sm" src={src} alt="" />
     </Link>
   );
+}
+
+/** メンバー未設定のうち、アルバムのチェキでメンバーがわかる枚数（内訳に入っていない顔ぶれの分） */
+function albumKnownCount(shots: { memberIds: ID[]; count: number }[], chekis: Cheki[], unassigned: number): number {
+  const key = (ids: ID[]) => [...ids].sort().join('+');
+  const inShots = new Map(shots.map((x) => [key(x.memberIds), x.count]));
+  const inAlbum = new Map<string, number>();
+  for (const c of chekis) if (c.memberIds.length) inAlbum.set(key(c.memberIds), (inAlbum.get(key(c.memberIds)) ?? 0) + 1);
+  let n = 0;
+  for (const [k, count] of inAlbum) n += Math.max(0, count - (inShots.get(k) ?? 0));
+  return Math.min(n, unassigned);
 }

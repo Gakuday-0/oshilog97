@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createMockRepositories, LEGACY_KEY_V1, STORAGE_KEY, type KeyValueStorage } from '../../src/data/mock/mockRepositories';
+import { BACKUP_INDEX_KEY, createMockRepositories, LEGACY_KEY_V1, STORAGE_KEY, type KeyValueStorage } from '../../src/data/mock/mockRepositories';
 import { createMemoryImageStore, type ImageStore } from '../../src/data/mock/imageStore';
-import { StorageFullError, StorageReadOnlyError } from '../../src/data/errors';
+import { ConflictError, StorageFullError, StorageReadOnlyError, ValidationError } from '../../src/data/errors';
 
 class MemoryStorage implements KeyValueStorage {
   map = new Map<string, string>();
@@ -282,14 +282,32 @@ describe('仮データのリポジトリ', () => {
     await r2.ready;
     expect(await images.keys()).toEqual([c.imageKey]);
   });
-  it('チェキを記録につなぐとき、選んだ分だけ記録のチェキ代を直す。外すと recordId が消える', async () => {
+  it('チェキを記録につなぐとき、チェキ1枚ごとに記録のチェキ代へ入れた額を覚える。外すとその分だけ引く', async () => {
     const r = make();
-    const rec = await r.activity.createRecord({ date: '2026-12-09', title: 'A', groupIds: [], memberIds: [], ticketYen: 0, chekiCount: 1, chekiShots: [], chekiYen: 1000, goodsYen: 0, transportYen: 0, otherYen: 0, memo: '' });
-    const c = await r.cheki.create({ memberIds: [], takenOn: '2026-12-09', eventName: '', kind: 'solo', memo: '', tags: [], priceYen: 1500, recordId: rec.id }, { full: 'data:image/png;base64,QQ' }, { adjustRecordYen: [{ recordId: rec.id, deltaYen: 1500 }] });
+    const rec = await r.activity.createRecord({ date: '2026-12-09', title: 'A', groupIds: [], memberIds: [], ticketYen: 0, chekiCount: 2, chekiShots: [], chekiYen: 1000, goodsYen: 0, transportYen: 0, otherYen: 0, memo: '' });
+    const base = { memberIds: [], takenOn: '2026-12-09', eventName: '', kind: 'solo' as const, memo: '', tags: [], priceYen: 1500, recordId: rec.id };
+    // 1枚目：記録の1,000円では足りない → 足すのが既定
+    const c1 = await r.cheki.create(base, { full: 'data:image/png;base64,QQ' });
     expect((await r.activity.getRecord(rec.id))?.chekiYen).toBe(2500);
-    await r.cheki.update(c.id, { recordId: undefined }, { adjustRecordYen: [{ recordId: rec.id, deltaYen: -1500 }] });
-    expect((await r.activity.getRecord(rec.id))?.chekiYen).toBe(1000);
-    expect((await r.cheki.get(c.id))?.recordId).toBeUndefined();
+    expect((await r.cheki.get(c1.id))?.includedYen).toBe(1500);
+    // 2枚目：割り当てていない額は1,000円 → これも足す（2枚目の金額が消えない）
+    const c2 = await r.cheki.create(base, { full: 'data:image/png;base64,QQ' });
+    expect((await r.activity.getRecord(rec.id))?.chekiYen).toBe(4000);
+    expect((await r.cheki.get(c2.id))?.includedYen).toBe(1500);
+    // 入力の includedYen は使わない（保存の時点の決まりで決める）
+    const c3 = await r.cheki.create({ ...base, includedYen: 0 }, { full: 'data:image/png;base64,QQ' }, { money: { link: 'keep' } });
+    expect((await r.cheki.get(c3.id))?.includedYen).toBe(1000);
+    // 外す：このチェキの分（1,500円）だけ引く
+    await r.cheki.update(c2.id, { recordId: undefined });
+    expect((await r.activity.getRecord(rec.id))?.chekiYen).toBe(2500);
+    const after = await r.cheki.get(c2.id);
+    expect(after?.recordId).toBeUndefined();
+    expect(after?.includedYen).toBeUndefined();
+    // 集計：記録 2,500円（c1 1,500 と c3 の 1,000）＋ c3 の入りきらない 500円 ＋ 外した c2 の 1,500円
+    const lines = (await r.activity.listRecords()).filter((x) => x.id === rec.id);
+    const { summarize } = await import('../../src/domain/aggregate');
+    const mine = (await r.cheki.list()).filter((c) => [c1.id, c2.id, c3.id].includes(c.id));
+    expect(summarize(lines, [], '2026-12-01', '2026-12-31', mine).byCategory.cheki).toBe(2500 + 500 + 1500);
   });
   it('アルバムのページ分け・枚数・絞り込みの候補', async () => {
     const r = make();
@@ -321,3 +339,134 @@ describe('仮データのリポジトリ', () => {
     expect(ms.every((m) => m.birthday?.month === 4)).toBe(true);
   });
 });
+
+describe('保存データを守る（第3回の指摘）', () => {
+  const newCheki = { memberIds: [], takenOn: '2026-12-09', eventName: '', kind: 'solo' as const, memo: '', tags: [] };
+  const rec = (over: Record<string, unknown> = {}) => ({ date: '2026-12-09', title: 'A', groupIds: [], memberIds: [], ticketYen: 0, chekiCount: 0, chekiShots: [], chekiYen: 0, goodsYen: 0, transportYen: 0, otherYen: 0, memo: '', ...over });
+
+  it('壊れたデータを保管したとき、そのデータのチェキの画像を「使われていない」と見て消さない', async () => {
+    await images.put('img_c1', 'data:image/png;base64,AAAA');
+    await images.put('thumb_c1', 'data:image/png;base64,TTTT');
+    storage.setItem(STORAGE_KEY, '{"schema":2,"chekis":{"broken":true}}');
+    const r = make();
+    await r.ready;
+    expect((await r.user.getStorageStatus()).state).toBe('corrupt');
+    expect((await images.keys()).sort()).toEqual(['img_c1', 'thumb_c1']);
+    // 知らせを閉じても、保管しているあいだは消さない
+    await r.user.dismissStorageIssue();
+    const r2 = make();
+    await r2.ready;
+    expect((await images.keys()).sort()).toEqual(['img_c1', 'thumb_c1']);
+    expect(await r2.user.hasBackups()).toBe(true);
+    // 利用者が「保管したデータを消す」を選んだら、はじめて片付ける
+    await r2.user.discardBackups();
+    expect(await images.keys()).toEqual([]);
+    expect(storage.getItem(BACKUP_INDEX_KEY)).toBeNull();
+  });
+  it('読めない行が一部だけ：その行を外して開き、元のデータを保管して知らせる（画像は消さない）', async () => {
+    const good = { id: 'c1', imageKey: 'img_c1', memberIds: [], takenOn: '2026-12-01', eventName: '', kind: 'solo', memo: '', tags: [], createdAt: '2026-12-01T00:00:00Z' };
+    const bad = { id: 'c2', imageKey: 'img_c2', memberIds: 'm101', takenOn: 'きのう', createdAt: '' };
+    const raw = JSON.stringify({ schema: 2, chekis: [good, bad, good], records: [], expenses: [], oshi: [] });
+    storage.setItem(STORAGE_KEY, raw);
+    await images.put('img_c1', 'data:image/png;base64,AAAA');
+    await images.put('img_c2', 'data:image/png;base64,BBBB');
+    const r = make();
+    await r.ready;
+    expect((await r.cheki.list()).map((c) => c.id)).toEqual(['c1']);
+    const st = await r.user.getStorageStatus();
+    expect(st.state).toBe('partial');
+    expect(st.dropped).toBe(2); // 壊れた行と、ID が重なった行
+    expect(storage.getItem(st.backupKey!)).toBe(raw);
+    expect((await images.keys()).sort()).toEqual(['img_c1', 'img_c2']);
+  });
+  it('移し替え：入れ終えたはずでも、保管庫に全部が無ければ印と v1 を残す', async () => {
+    const v1 = {
+      schema: 1,
+      oshi: [],
+      chekis: [{ id: 'c1', image: 'data:image/png;base64,AAAA', memberIds: [], takenOn: '2026-01-01', eventName: '', kind: 'solo', memo: '', tags: [], createdAt: '' }],
+      records: [],
+      expenses: [],
+      profile: { nickname: 'x', handle: '', bio: '', avatarColor: '#000' },
+      settings: {},
+      account: { status: 'guest', createdAt: '' },
+      membership: { plan: 'free' },
+    };
+    storage.setItem(LEGACY_KEY_V1, JSON.stringify(v1));
+    // 書けたと答えるのに、実際には入っていない保管庫
+    const liar: ImageStore = { ...images, put: async () => undefined };
+    await createMockRepositories({ storage, images: liar }).ready;
+    expect(storage.getItem(LEGACY_KEY_V1)).toBeTruthy();
+    expect(JSON.parse(storage.getItem(STORAGE_KEY)!).pendingMigration.keys).toEqual(['img_c1']);
+    const r = make();
+    await r.ready;
+    expect(await images.get('img_c1')).toBe('data:image/png;base64,AAAA');
+    expect(storage.getItem(LEGACY_KEY_V1)).toBeNull();
+  });
+  it('記録の保存：内訳が撮影した枚数より多い・金額がマイナスなどは、データ層でも保存しない', async () => {
+    const r = make();
+    await expect(r.activity.createRecord(rec({ chekiCount: 1, chekiShots: [{ memberIds: ['m101'], count: 2 }] }))).rejects.toBeInstanceOf(ValidationError);
+    await expect(r.activity.createRecord(rec({ chekiYen: -1 }))).rejects.toBeInstanceOf(ValidationError);
+    await expect(r.activity.createRecord(rec({ date: '2026-02-30' }))).rejects.toBeInstanceOf(ValidationError);
+    await expect(r.activity.createRecord(rec({ chekiCount: 1.5 }))).rejects.toBeInstanceOf(ValidationError);
+    const ok = await r.activity.createRecord(rec({ chekiCount: 3, chekiShots: [{ memberIds: ['m102', 'm101'], count: 1 }, { memberIds: ['m101', 'm102'], count: 1 }] }));
+    expect(ok.chekiShots).toEqual([{ memberIds: ['m101', 'm102'], count: 2 }]);
+    await expect(r.activity.updateRecord(ok.id, { chekiCount: 1 })).rejects.toBeInstanceOf(ValidationError);
+    await expect(r.activity.createExpense({ date: '2026-12-09', category: 'goods', title: 'x', amountYen: -5, memo: '' })).rejects.toBeInstanceOf(ValidationError);
+    await expect(r.cheki.create({ ...newCheki, priceYen: 1000, includedYen: 2000, recordId: ok.id }, { full: 'data:image/png;base64,QQ' })).rejects.toBeInstanceOf(ValidationError);
+    expect(await images.keys()).not.toContain(expect.stringMatching(/^img_/));
+  });
+  it('前の版の内訳（延べ）が撮影した枚数より多いときは、勝手に枚数を増やさず残す', async () => {
+    const base = { groupIds: [], memberIds: ['m101', 'm102'], ticketYen: 0, chekiYen: 0, goodsYen: 0, transportYen: 0, otherYen: 0, memo: '', createdAt: '2026-01-01T00:00:00Z', title: 'A', date: '2026-01-01' };
+    storage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        schema: 2,
+        records: [
+          { ...base, id: 'fit', chekiCount: 3, chekiByMember: [{ memberId: 'm101', count: 2 }, { memberId: 'm102', count: 1 }] },
+          { ...base, id: 'over', chekiCount: 2, chekiByMember: [{ memberId: 'm101', count: 2 }, { memberId: 'm102', count: 2 }] },
+        ],
+      }),
+    );
+    const r = make();
+    const fit = await r.activity.getRecord('fit');
+    expect(fit?.chekiShots).toEqual([{ memberIds: ['m101'], count: 2 }, { memberIds: ['m102'], count: 1 }]);
+    const over = await r.activity.getRecord('over');
+    expect(over?.chekiCount).toBe(2);
+    expect(over?.chekiShots).toEqual([]);
+    expect(over?.legacyChekiByMember).toEqual([{ memberId: 'm101', count: 2 }, { memberId: 'm102', count: 2 }]);
+    // ほかの項目だけ直して保存しても（内訳は空のまま）、前の版の内訳は残る
+    const kept = await r.activity.updateRecord('over', { title: '直した', chekiShots: [] });
+    expect(kept.legacyChekiByMember?.length).toBe(2);
+    // 内訳を入れ直して保存すると、前の版の内訳は消える
+    const after = await r.activity.updateRecord('over', { chekiShots: [{ memberIds: ['m101', 'm102'], count: 2 }] });
+    expect(after.legacyChekiByMember).toBeUndefined();
+  });
+  it('読んだあとにほかの画面で変わっていたら、上書きしない', async () => {
+    const r = make();
+    const a = await r.activity.createRecord(rec());
+    const b = await r.activity.updateRecord(a.id, { title: 'B' }, { ifUpdatedAt: a.updatedAt });
+    expect(b.updatedAt).not.toBe(a.updatedAt);
+    await expect(r.activity.updateRecord(a.id, { title: 'C' }, { ifUpdatedAt: a.updatedAt })).rejects.toBeInstanceOf(ConflictError);
+    expect((await r.activity.getRecord(a.id))?.title).toBe('B');
+  });
+  it('すべて消す：画像を消せなかったら、そう返す。保管した記録があれば、その画像は守る', async () => {
+    const r = make();
+    const c = await r.cheki.create(newCheki, { full: 'data:image/png;base64,QQ' });
+    const failing: ImageStore = { ...images, clear: async () => Promise.reject(new Error('消せない')) };
+    const r2 = createMockRepositories({ storage, images: failing });
+    await r2.ready;
+    expect(await r2.user.reset('empty')).toEqual({ imagesCleared: false });
+    // 保管した記録があるとき：いまの記録の画像だけを消す
+    await images.put(c.imageKey, 'data:image/png;base64,QQ');
+    const kept = await r.cheki.create(newCheki, { full: 'data:image/png;base64,KK' });
+    await images.put('img_backup_only', 'data:image/png;base64,BB');
+    storage.setItem(BACKUP_INDEX_KEY, JSON.stringify(['oshilog97:backup:corrupt:x']));
+    const r3 = make();
+    await r3.ready;
+    expect(await r3.user.reset('empty')).toEqual({ imagesCleared: true });
+    const left = await images.keys();
+    expect(left).toContain('img_backup_only');
+    expect(left).not.toContain(kept.imageKey);
+  });
+});
+

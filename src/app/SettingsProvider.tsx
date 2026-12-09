@@ -5,7 +5,7 @@ import { DEFAULT_THEME, type AccentId, type ThemeSetting } from '../design/theme
 import type { AppSettings } from '../domain/types';
 import { DEFAULT_SETTINGS } from '../domain/defaults';
 import { userMessage } from '../data/errors';
-import { useToast } from '../components';
+import { ErrorState, useToast } from '../components';
 
 interface Ctx {
   settings: AppSettings;
@@ -17,7 +17,7 @@ const SettingsContext = createContext<Ctx | null>(null);
 
 /** 設定を読み込み、テーマを当てる。最推しのメンバーカラーも「推しカラー」のテーマのために読む */
 export function SettingsProvider({ children }: { children: ReactNode }) {
-  const { data } = useQuery((r) => r.user.getSettings(), [], ['settings']);
+  const { data, error, reload } = useQuery((r) => r.user.getSettings(), [], ['settings']);
   const { data: mainColor } = useQuery(async (r) => {
     const list = await r.oshi.list();
     const main = list.find((o) => o.level === 'main' && o.targetType === 'member');
@@ -47,7 +47,14 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   return (
     <SettingsContext.Provider value={value}>
       <ThemeProvider setting={theme} oshiColorName={mainColor} textSize={settings.textSize}>
-        {data ? children : null}
+        {data ? (
+          children
+        ) : error ? (
+          // 設定を読めないと、どの画面も出せない。真っ白にせず、理由と「もう一度」を出す
+          <main className="boot-error">
+            <ErrorState what="アプリの設定" error={error} onRetry={reload} />
+          </main>
+        ) : null}
       </ThemeProvider>
     </SettingsContext.Provider>
   );

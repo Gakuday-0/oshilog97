@@ -25,13 +25,16 @@ import { useMutation, useQuery } from '../../data/RepositoryProvider';
 import type { NewRecord } from '../../data/repositories';
 import { useDirectoryIndex } from '../../hooks/useDirectoryIndex';
 import { useDraft } from '../../hooks/useDraft';
+import { DraftConflict } from '../shared/DraftConflict';
+import { userMessage } from '../../data/errors';
 import { useTabNav } from '../../app/TabNav';
 import { todayISO } from '../../domain/date';
 import { yen } from '../../domain/format';
 import { isCurrentMemberOf } from '../../domain/member';
 import type { ID, ISODate, Member } from '../../domain/types';
 import { GroupPicker, OTHER_VENUE, VenuePicker } from './pickers';
-import { addTogether, finalShots, removeTogether, setSolo, setTogetherCount, shotsTotal, soloCount, toggleTogetherMember, togetherRows, withMembers, withTotal } from './shots';
+import { addTogether, breakdownIds, dropFromShots, finalShots, followsTotal, removeTogether, setSolo, setTogetherCount, shotsTotal, soloCount, toggleTogetherMember, togetherRows, withMembers, withTotal } from './shots';
+import { chekiIncludedYen, normalizeShots } from '../../domain/aggregate';
 import s from './activity.module.css';
 
 function emptyRecord(date: string): NewRecord {
@@ -79,10 +82,12 @@ export function RecordFormScreen() {
   const dateParam = params.get('date');
   let initial: NewRecord;
   if (existing.data) {
-    const { id: _id, createdAt: _c, ...rest } = existing.data;
+    const { id: _id, createdAt: _c, updatedAt: _u, ...rest } = existing.data;
     initial = rest;
   } else initial = emptyRecord(dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam) ? dateParam : todayISO());
-  return <RecordForm key={`${recordId ?? 'new'}:${gen}`} recordId={recordId} title={title} initial={initial} onReset={() => setGen((n) => n + 1)} />;
+  // 編集のもとにした版（ほかの画面で変わっていたら、黙って上書きしない）
+  const base = existing.data ? (existing.data.updatedAt ?? existing.data.createdAt) : undefined;
+  return <RecordForm key={`${recordId ?? 'new'}:${gen}`} recordId={recordId} title={title} initial={initial} base={base} onReset={() => setGen((n) => n + 1)} />;
 }
 
 /** その日にそのグループにいたか（過去の記録で、そのあと卒業した人も選べるように） */
@@ -90,13 +95,13 @@ function inGroupOn(m: Member, groupId: ID, date: ISODate): boolean {
   return m.affiliations.some((a) => a.groupId === groupId && (!a.from || a.from <= date) && (!a.to || date <= a.to));
 }
 
-function RecordForm({ recordId, title, initial, onReset }: { recordId?: string; title: string; initial: NewRecord; onReset: () => void }) {
+function RecordForm({ recordId, title, initial, base, onReset }: { recordId?: string; title: string; initial: NewRecord; base?: string; onReset: () => void }) {
   const navigate = useNavigate();
   const tabNav = useTabNav();
   const toast = useToast();
   const dir = useDirectoryIndex();
   // 入力の途中で離れても、戻れば続きから（保存・破棄で消す）
-  const draft = useDraft<NewRecord>(recordId ? `record:${recordId}` : 'record:new', initial);
+  const draft = useDraft<NewRecord>(recordId ? `record:${recordId}` : 'record:new', initial, base);
   const v = draft.value ?? initial;
   const setV = draft.setValue;
   const initialJson = useMemo(() => JSON.stringify(initial), [initial]);
@@ -114,7 +119,10 @@ function RecordForm({ recordId, title, initial, onReset }: { recordId?: string; 
   const [venueOpen, setVenueOpen] = useState(false);
   const closeGroup = useCallback(() => setGroupOpen(false), []);
   const closeVenue = useCallback(() => setVenueOpen(false), []);
-  const save = useMutation((r, input: NewRecord) => (recordId ? r.activity.updateRecord(recordId, input) : r.activity.createRecord(input)), ['activity']);
+  const save = useMutation(
+    (r, input: NewRecord, ifUpdatedAt?: string) => (recordId ? r.activity.updateRecord(recordId, input, { ifUpdatedAt }) : r.activity.createRecord(input)),
+    ['activity'],
+  );
 
   const set = <K extends keyof NewRecord>(k: K, val: NewRecord[K]) => setV((x) => ({ ...x, [k]: val }));
   const total = v.ticketYen + v.chekiYen + v.goodsYen + v.transportYen + v.otherYen;
@@ -159,19 +167,47 @@ function RecordForm({ recordId, title, initial, onReset }: { recordId?: string; 
       if (!removed.length) return { ...x, groupIds: ids };
       const still = new Set(ids.flatMap((gid) => (lists[gid] ?? []).map((m) => m.id)));
       const drop = new Set(removed.flatMap((gid) => (lists[gid] ?? []).map((m) => m.id)).filter((id) => !still.has(id)));
-      return withMembers(
+      const next = withMembers(
         { ...x, groupIds: ids },
         x.memberIds.filter((id) => !drop.has(id)),
       );
+      // 出演しなくなったグループだけの人は、チェキの内訳からも外す
+      return { ...next, chekiShots: dropFromShots(next.chekiShots, drop) };
     });
+  // 内訳に「ほかのメンバー」で足した人（まだ0枚の行。保存はしない）
+  const [extraIds, setExtraIds] = useState<ID[]>([]);
+  const [othersOpen, setOthersOpen] = useState(false);
 
   /* ---- チェキ ---- */
   const setTotal = (n: number) => setV((x) => withTotal(x, n));
-  const multiMembers = v.memberIds.length >= 2;
-  const assigned = v.memberIds.length === 1 ? v.chekiCount : shotsTotal(v.chekiShots);
+  const dayIds = new Set(memberSections.flatMap((sec) => sec.members.map(({ m }) => m.id)));
+  const rows = breakdownIds(v, extraIds.filter((id) => dayIds.has(id)));
+  const oshi = new Set(v.memberIds);
+  const following = followsTotal(v);
+  const assigned = shotsTotal(v.chekiShots);
   const unassigned = Math.max(0, v.chekiCount - assigned);
   const together = togetherRows(v.chekiShots);
   const memberName = (id: ID) => dir.member(id)?.name ?? 'メンバー';
+  // 内訳に足せる「ほかのメンバー」：その日の出演グループの、まだ内訳に出ていない人
+  const others = memberSections.flatMap((sec) => sec.members.map(({ m }) => m)).filter((m, i, a) => !rows.includes(m.id) && a.findIndex((x) => x.id === m.id) === i);
+  const showBreakdown = rows.length > 0 || others.length > 0;
+
+  /* ---- この記録につないだアルバムのチェキ（内訳と金額の手がかり） ---- */
+  const album = useQuery((r) => (recordId ? r.cheki.list({ recordId }) : Promise.resolve([])), [recordId], ['cheki']);
+  const albumShots = useMemo(() => normalizeShots((album.data ?? []).filter((c) => c.memberIds.length > 0).map((c) => ({ memberIds: [...c.memberIds], count: 1 }))), [album.data]);
+  const albumYen = (album.data ?? []).reduce((a, c) => a + chekiIncludedYen(c), 0);
+  // アルバムの顔ぶれごとの枚数を、内訳に少なくともその数だけ入れる（何回押しても増えすぎない）
+  const mergeAlbum = (x: NewRecord): NewRecord => {
+    const shots = x.chekiShots.map((s) => ({ ...s, memberIds: [...s.memberIds] }));
+    const key = (ids: ID[]) => [...ids].sort().join('+');
+    for (const a of albumShots) {
+      const cur = shots.find((s) => key(s.memberIds) === key(a.memberIds));
+      if (cur) cur.count = Math.max(cur.count, a.count);
+      else shots.push({ ...a });
+    }
+    return { ...x, chekiShots: shots, chekiCount: Math.max(x.chekiCount, shotsTotal(shots)) };
+  };
+  const albumAddsSomething = albumShots.length > 0 && JSON.stringify(normalizeShots(mergeAlbum(v).chekiShots)) !== JSON.stringify(normalizeShots(v.chekiShots));
 
   /* ---- 会場 ---- */
   const venueMode = v.venueId ?? (v.venueName !== undefined ? OTHER_VENUE : '');
@@ -208,13 +244,13 @@ function RecordForm({ recordId, title, initial, onReset }: { recordId?: string; 
       chekiShots: finalShots(v),
     };
     try {
-      const saved = await save.run(input);
+      const saved = await save.run(input, draft.base);
       draft.clear();
       guard.allowLeave();
       toast(recordId ? '保存しました' : '参戦を記録しました');
       navigate(`/activity/records/${saved.id}`, { replace: true });
     } catch (err) {
-      toast(err instanceof Error ? err.message : '保存できませんでした');
+      toast(userMessage(err, '保存できませんでした。もう一度お試しください'));
     }
   };
   const cancel = () => {
@@ -227,7 +263,8 @@ function RecordForm({ recordId, title, initial, onReset }: { recordId?: string; 
     <Screen title={title} back noTabBar>
       <FormBody onSubmit={submit}>
         {draft.saveFailed && <Notice kind="info" title="入力の続きを端末に覚えられません">端末の空きが足りません。このまま保存すれば記録は残ります。</Notice>}
-        {draft.restored && dirty && (
+        {draft.conflict && dirty && <DraftConflict what="この参戦記録" onTakeSaved={draft.takeSaved} onKeepDraft={draft.keepDraft} />}
+        {draft.restored && dirty && !draft.conflict && (
           <Notice kind="info" title="入力の途中から表示しています">
             前に入れかけた内容を残していました。
             <Button
@@ -330,37 +367,65 @@ function RecordForm({ recordId, title, initial, onReset }: { recordId?: string; 
             onValue={setTotal}
             unit="枚"
             hint={
-              v.memberIds.length === 1
-                ? `${memberName(v.memberIds[0]!)}と撮った枚数として数えます。数字を直接入れることもできます`
-                : v.memberIds.length === 0
+              following && v.memberIds.length === 1
+                ? `${memberName(v.memberIds[0]!)}と撮った枚数として数えます。ほかの人とも撮ったときは、下の内訳で分けられます`
+                : rows.length === 0
                   ? '推したメンバーを選ぶと、メンバーごとに枚数を分けられます'
                   : '数字を直接入れることもできます'
             }
           />
-          {multiMembers && (
+          {v.legacyChekiByMember && v.legacyChekiByMember.length > 0 && (
+            <Notice kind="info" title="前の版で入れた、メンバーごとの枚数">
+              {v.legacyChekiByMember.map((x) => `${memberName(x.memberId)} ${x.count}枚`).join('・')}
+              。合計が撮影した枚数より多く、いっしょに写った枚数がわからないため、内訳に移していません。内訳を入れて保存すると、この表示は消えます。
+            </Notice>
+          )}
+          {showBreakdown && (
             <div role="group" aria-label="チェキの内訳">
+              {albumAddsSomething && (
+                <Button variant="secondary" size="sm" icon="cheki" onClick={() => setV(mergeAlbum)}>
+                  アルバムのチェキ（{album.data?.length ?? 0}枚）から内訳を入れる
+                </Button>
+              )}
               <p className={s.subLabel}>1人で写った枚数</p>
               <ul className={s.perList}>
-                {v.memberIds.map((id) => {
+                {rows.map((id) => {
                   const m = dir.member(id);
                   return (
                     <li key={id} className={s.perRow}>
                       <span className={s.perName}>
                         {m && <Swatch color={m.color.hex} />}
                         <span>{m?.name ?? 'メンバー'}</span>
+                        {!oshi.has(id) && <small className={s.perTag}>推し以外</small>}
                       </span>
                       <Stepper compact label={`${m?.name ?? 'メンバー'}が1人で写った枚数`} value={soloCount(v.chekiShots, id)} onValue={(n) => setV((x) => setSolo(x, id, n))} unit="枚" />
                     </li>
                   );
                 })}
               </ul>
-              <p className={s.subLabel}>いっしょに写った枚数</p>
+              {others.length > 0 && (
+                <div className={s.othersBox}>
+                  <Button variant="text" size="sm" icon={othersOpen ? 'close' : 'plus'} aria-expanded={othersOpen} onClick={() => setOthersOpen((o) => !o)}>
+                    推し以外のメンバーとも撮った
+                  </Button>
+                  {othersOpen && (
+                    <div className={s.togetherMembers} role="group" aria-label="内訳に足すメンバー（その日の出演グループ）">
+                      {others.map((m) => (
+                        <button key={m.id} type="button" className={s.togetherChip} onClick={() => setExtraIds((e) => [...e, m.id])}>
+                          {m.name.replace(/\s+/g, '')}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+              {rows.length >= 2 && <p className={s.subLabel}>いっしょに写った枚数</p>}
               {together.length ? (
                 <ul className={s.perList}>
                   {together.map((row, k) => (
                     <li key={row.i} className={s.togetherRow}>
                       <div className={s.togetherMembers} role="group" aria-label={`いっしょに写ったメンバー（${k + 1}つめ）`}>
-                        {v.memberIds.map((id) => {
+                        {rows.map((id) => {
                           const on = row.memberIds.includes(id);
                           return (
                             <button
@@ -369,7 +434,7 @@ function RecordForm({ recordId, title, initial, onReset }: { recordId?: string; 
                               className={s.togetherChip}
                               aria-pressed={on}
                               disabled={on && row.memberIds.length <= 2}
-                              onClick={() => setV((x) => toggleTogetherMember(x, row.i, id))}
+                              onClick={() => setV((x) => toggleTogetherMember(x, row.i, id, rows))}
                             >
                               {memberName(id)}
                             </button>
@@ -386,9 +451,11 @@ function RecordForm({ recordId, title, initial, onReset }: { recordId?: string; 
                   ))}
                 </ul>
               ) : null}
-              <Button variant="secondary" size="sm" icon="plus" onClick={() => setV(addTogether)}>
-                いっしょに写ったチェキを足す
-              </Button>
+              {rows.length >= 2 && (
+                <Button variant="secondary" size="sm" icon="plus" onClick={() => setV((x) => addTogether(x, rows))}>
+                  いっしょに写ったチェキを足す
+                </Button>
+              )}
               <ul className={s.perList}>
                 {unassigned > 0 && (
                   <li className={s.perRow}>
@@ -424,7 +491,9 @@ function RecordForm({ recordId, title, initial, onReset }: { recordId?: string; 
             hint={
               <>
                 {v.chekiCount > 0 && v.chekiYen > 0 ? `1枚あたり ${yen(v.chekiYen / v.chekiCount)}。` : ''}
-                アルバムのチェキをこの記録につないでも、金額は二重に数えません。
+                {album.data && album.data.length > 0
+                  ? `この記録につないだアルバムのチェキ ${album.data.length}枚のうち ${yen(albumYen)} 分が、このチェキ代に入っています。`
+                  : 'アルバムのチェキをこの記録につないでも、金額は二重に数えません。'}
               </>
             }
           />

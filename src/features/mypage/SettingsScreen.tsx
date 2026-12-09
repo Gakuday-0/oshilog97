@@ -9,6 +9,8 @@ import { StorageNotice } from './StorageNotice';
 import { clearAllDrafts } from '../../hooks/useDraft';
 import { clearDraft as clearChekiDraft } from '../cheki/draftStore';
 import { APP_STAGE, APP_VERSION } from './shared';
+import { userMessage } from '../../data/errors';
+import { clearChekiImageCache } from '../../hooks/useChekiImage';
 import s from './mypage.module.css';
 
 type Confirm = 'sample' | 'empty' | null;
@@ -41,16 +43,20 @@ export function SettingsScreen() {
 
   const onReset = async () => {
     if (!confirm) return;
+    let result: { imagesCleared: boolean };
     try {
-      await reset.run(confirm);
+      result = await reset.run(confirm);
     } catch (e) {
-      toast(e instanceof Error ? e.message : '消せませんでした。もう一度お試しください');
+      toast(userMessage(e, '消せませんでした。もう一度お試しください'));
       return;
     }
     // 入力途中の内容（チェキの追加の途中の画像も）も消す
     clearAllDrafts();
-    clearChekiDraft();
-    toast(confirm === 'sample' ? '見本の記録に戻しました' : '記録をすべて消しました');
+    await clearChekiDraft();
+    clearChekiImageCache();
+    const done = confirm === 'sample' ? '見本の記録に戻しました' : '記録をすべて消しました';
+    // 画像を消せなかったときは、成功したように見せない（次に開いたとき、もう一度片付ける）
+    toast(result.imagesCleared ? done : `${done}。ただし、チェキの画像の一部を消せませんでした（次に開いたとき、もう一度消します）`);
     setConfirm(null);
   };
 

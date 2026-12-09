@@ -163,3 +163,16 @@ ol {
     linear-gradient(var(--c-text), var(--c-text)) center 21px / 134px 5px no-repeat,
     repeating-linear-gradient(135deg, transparent 0 6px, rgba(127, 127, 127, 0.16) 6px 7px);
 }
+
+/* 設定を読めず、どの画面も出せないとき（SettingsProvider） */
+.boot-error {
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  padding: calc(env(safe-area-inset-top) + var(--sp-6)) var(--gutter) calc(env(safe-area-inset-bottom) + var(--sp-6));
+  background: var(--c-bg);
+  color: var(--c-text);
+}
+.boot-error > * {
+  width: 100%;
+}

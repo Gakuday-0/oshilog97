@@ -9,8 +9,12 @@
  * - 壊れていて読めない → 元のデータを別のキーに保管し、空の状態で開いて知らせる
  * - 新しい版のアプリのデータ → 上書きしないよう、保存を止めて知らせる
  * - 古い版（v1）のデータ → v2 に移す（画像は保管庫へ。移し終えるまで v1 は残し、途中で閉じても次に開いたとき続きから移す）
+ * - 読めない行が一部だけ → その行だけを外して開き、元のデータを別のキーに保管して知らせる
  * - 保存を止めているあいだの書き込みは、成功したふりをせず StorageReadOnlyError を返す
+ * - 書き込む値は domain/validate.ts で確かめ、おかしければ ValidationError（画面の確認をすり抜けても保存しない）
  * - 「すべて消す」「見本に戻す」は画像の保管庫も空にする。開いたときに、どのチェキにも使われていない画像を片付ける
+ * - ただし、読めなかった記録を保管しているあいだ・移している途中・読み込みに問題があったときは、画像を片付けない
+ *   （保管した記録が使っている画像を「使われていない」と見て消してしまわないように）
  */
 import type {
   ChekiFacets,
@@ -27,13 +31,14 @@ import type {
   Repositories,
   StorageStatus,
 } from '../repositories';
-import type { Account, Agency, AppSettings, AttendanceRecord, Cheki, ChekiShot, Expense, Group, ID, Member, Membership, OshiEntry, UserProfile, Venue } from '../../domain/types';
+import type { Account, Agency, AppSettings, AttendanceRecord, Cheki, Expense, Group, ID, Member, Membership, OshiEntry, UserProfile, Venue } from '../../domain/types';
 import { kanaRow, normalizeForSearch } from '../../domain/format';
 import { PREFECTURES } from '../../domain/area';
 import { isCurrentMemberOf, wasMemberOf } from '../../domain/member';
 import { daysUntilBirthday } from '../../domain/date';
-import { StorageFullError, StorageReadOnlyError } from '../errors';
-import { normalizeShots } from '../../domain/aggregate';
+import { ConflictError, StorageFullError, StorageReadOnlyError, ValidationError } from '../errors';
+import { chekiProblem, expenseProblem, isChekiRow, isExpenseRow, isOshiRow, isRecordRow, recordProblem } from '../../domain/validate';
+import { normalizeShots, planChekiMoney } from '../../domain/aggregate';
 import { AGENCIES, GROUPS, MEMBERS, VENUES } from './seedDirectory';
 import { FEATURES, NEWS } from './seedContent';
 import { createDefaultImageStore, type ImageStore } from './imageStore';
@@ -43,6 +48,8 @@ export const STORAGE_KEY = 'oshilog97:v2:user';
 export const LEGACY_KEY_V1 = 'oshilog97:v1:user';
 export const STATUS_KEY = 'oshilog97:storage-status';
 const BACKUP_PREFIX = 'oshilog97:backup:';
+/** 保管した「読めなかった記録」のキーの一覧（これが空でないあいだは画像を片付けない） */
+export const BACKUP_INDEX_KEY = 'oshilog97:backups';
 const SCHEMA = 2;
 
 interface UserState {
@@ -97,35 +104,61 @@ function normalizeSettings(s: Partial<AppSettings> | undefined): AppSettings {
     notifications: { ...DEFAULT_SETTINGS.notifications, ...s?.notifications },
   };
 }
-/** 足りない項目を補う（形が崩れていたら例外にして「壊れている」扱いにする） */
-function normalizeState(raw: Partial<UserState>): UserState {
-  const arr = <T,>(v: T[] | undefined, name: string): T[] => {
+/**
+ * 足りない項目を補う。全体の形が崩れていたら例外（「壊れている」扱い）。
+ * 行ごとに確かめ、読めない行・ID が重なった行は外して dropped に入れる（正しい行は残す）。
+ */
+function normalizeState(raw: Partial<UserState>): { state: UserState; dropped: number } {
+  let dropped = 0;
+  const rows = <T extends { id: ID },>(v: T[] | undefined, name: string, ok: (x: unknown) => boolean): T[] => {
     if (v === undefined) return [];
     if (!Array.isArray(v)) throw new Error(`${name} の形がちがいます`);
-    return v;
+    const seen = new Set<ID>();
+    const out: T[] = [];
+    for (const x of v) {
+      if (!ok(x) || seen.has(x.id)) {
+        dropped += 1;
+        continue;
+      }
+      seen.add(x.id);
+      out.push(x);
+    }
+    return out;
   };
-  return {
+  if (raw.profile !== undefined && (typeof raw.profile !== 'object' || raw.profile === null)) throw new Error('profile の形がちがいます');
+  const state: UserState = {
     schema: SCHEMA,
-    oshi: arr(raw.oshi, 'oshi'),
-    chekis: arr(raw.chekis, 'chekis'),
-    records: arr(raw.records, 'records').map((r) => normalizeRecord(r)),
-    expenses: arr(raw.expenses, 'expenses'),
+    oshi: rows(raw.oshi, 'oshi', isOshiRow),
+    chekis: rows(raw.chekis, 'chekis', isChekiRow),
+    records: rows(raw.records, 'records', isRecordRow).map((r) => normalizeRecord(r)),
+    expenses: rows(raw.expenses, 'expenses', isExpenseRow),
     profile: { ...EMPTY_PROFILE, ...raw.profile },
     settings: normalizeSettings(raw.settings),
     account: raw.account ?? { status: 'guest', createdAt: new Date().toISOString() },
     membership: raw.membership ?? { plan: 'free' },
     ...(raw.pendingMigration?.keys?.length ? { pendingMigration: raw.pendingMigration } : {}),
   };
+  return { state, dropped };
 }
-/** 記録の内訳を整える（前の試作の chekiByMember は、1人ずつ写った行に直す） */
+/**
+ * 記録の内訳を整える。前の試作の chekiByMember（メンバーごとの延べ）は：
+ * - 合計が撮影した枚数以下 → 1人ずつ写った行に直す
+ * - 撮影した枚数より多い（2人で写った1枚を両方に数えていたなど、分け方がわからない）→ 勝手に枚数を増やさず、
+ *   legacyChekiByMember にそのまま残して、利用者に入れ直してもらう
+ */
 function normalizeRecord(r: AttendanceRecord & { chekiByMember?: { memberId: ID; count: number }[] }): AttendanceRecord {
   const { chekiByMember, ...rest } = r;
-  const shots: ChekiShot[] = Array.isArray(r.chekiShots)
-    ? r.chekiShots
-    : Array.isArray(chekiByMember)
-      ? chekiByMember.map((x) => ({ memberIds: [x.memberId], count: x.count }))
-      : [];
-  return { ...rest, chekiShots: normalizeShots(shots) };
+  if (Array.isArray(r.chekiShots)) {
+    const shots = normalizeShots(r.chekiShots.filter((x) => x && Array.isArray(x.memberIds) && Number.isInteger(x.count)));
+    return { ...rest, chekiShots: shots };
+  }
+  if (Array.isArray(chekiByMember)) {
+    const legacy = chekiByMember.filter((x) => x && typeof x.memberId === 'string' && Number.isInteger(x.count) && x.count > 0);
+    const sum = legacy.reduce((a, x) => a + x.count, 0);
+    if (sum <= r.chekiCount) return { ...rest, chekiShots: normalizeShots(legacy.map((x) => ({ memberIds: [x.memberId], count: x.count }))) };
+    return { ...rest, chekiShots: [], legacyChekiByMember: legacy };
+  }
+  return { ...rest, chekiShots: [] };
 }
 
 /** v1 の保存データ（画像を文字データの中に持ち、メンバー別の枚数が無い） */
@@ -155,7 +188,7 @@ export function migrateV1(v1: V1State, pending: Map<string, string>): UserState 
     ...r,
     chekiShots: r.memberIds.length === 1 && r.chekiCount > 0 ? [{ memberIds: [r.memberIds[0]!], count: r.chekiCount }] : [],
   }));
-  const s = normalizeState({ ...(v1 as unknown as Partial<UserState>), chekis, records });
+  const { state: s } = normalizeState({ ...(v1 as unknown as Partial<UserState>), chekis, records });
   if (imgs.size) s.pendingMigration = { from: 'v1', keys: [...imgs.keys()] };
   return s;
 }
@@ -266,10 +299,20 @@ export function createMockRepositories(
       /* 知らせの保存に失敗しても開ける */
     }
   }
-  function keepBackup(raw: string, why: 'corrupt' | 'newer'): string {
+  function backupKeys(): string[] {
+    try {
+      const v = JSON.parse(storage?.getItem(BACKUP_INDEX_KEY) ?? '[]') as unknown;
+      return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+    } catch {
+      // 一覧が読めないときは「保管がある」とみなす（画像を片付けない側に倒す）
+      return [BACKUP_INDEX_KEY];
+    }
+  }
+  function keepBackup(raw: string, why: 'corrupt' | 'newer' | 'partial'): string {
     const key = `${BACKUP_PREFIX}${why}:${now()}`;
     try {
       storage?.setItem(key, raw);
+      storage?.setItem(BACKUP_INDEX_KEY, JSON.stringify([...backupKeys().filter((k) => k !== BACKUP_INDEX_KEY), key]));
     } catch {
       // 保管できない（容量不足）ときは、元のキーを上書きしない
       stopSaving('前の記録を保管する場所が足りないため、記録を変更できません。端末の空きを増やしてから開き直してください');
@@ -296,10 +339,24 @@ export function createMockRepositories(
         return emptyState();
       }
       if (parsed && parsed.schema === SCHEMA) {
+        let n: ReturnType<typeof normalizeState> | undefined;
         try {
-          return normalizeState(parsed as Partial<UserState>);
+          n = normalizeState(parsed as Partial<UserState>);
         } catch {
-          /* 下の「壊れている」へ */
+          n = undefined; // 下の「壊れている」へ
+        }
+        if (n) {
+          if (n.dropped > 0) {
+            // 読めない行だけを外して開く。元のデータは保管してから上書きする（保管できなければ保存を止める）
+            const backupKey = keepBackup(raw, 'partial');
+            writeStatus({ state: 'partial', backupKey, detectedAt: now(), dropped: n.dropped });
+            try {
+              save(n.state);
+            } catch {
+              /* 保存できなくても開ける（次の書き込みで知らせる） */
+            }
+          }
+          return n.state;
         }
       }
       const backupKey = keepBackup(raw, 'corrupt');
@@ -358,8 +415,21 @@ export function createMockRepositories(
    * 画像を全部保管庫に入れ終えてから、印を消して v1 を消す。途中で閉じても v1 が残っているので、次に開いたとき続きから移せる。
    */
   async function finishMigration(): Promise<void> {
+    if (!(await migrateImages())) return;
+    try {
+      const next = clone(state);
+      delete next.pendingMigration;
+      save(next);
+      state = next;
+      storage?.removeItem(LEGACY_KEY_V1);
+    } catch {
+      /* 次に開いたとき、もう一度 */
+    }
+  }
+  /** v1 の画像を保管庫に入れる。最後に、移す画像が全部保管庫にあるかを照らし合わせ、1枚でも無ければ false（印を残す） */
+  async function migrateImages(): Promise<boolean> {
     const pm = state.pendingMigration;
-    if (!pm || !storage || !persist) return;
+    if (!pm || !storage || !persist) return false;
     if (!pendingImages.size) {
       // 前に開いたときの続き：v1 から画像を読み直す（保管庫にもう入っているものは入れ直さない）
       const v1raw = storage.getItem(LEGACY_KEY_V1);
@@ -372,35 +442,36 @@ export function createMockRepositories(
             if (data && !have.has(k)) pendingImages.set(k, data);
           }
         } catch {
-          return; // v1 が読めないときは印を残す（次に開いたとき、もう一度）
+          return false; // v1 が読めないときは印を残す（次に開いたとき、もう一度）
         }
-      } else {
-        // v1 が無い：保管庫に全部あるか確かめる
-        const have = new Set(await images.keys().catch(() => [] as string[]));
-        if (pm.keys.some((k) => !have.has(k))) return;
       }
     }
-    if (!(await flushPendingImages())) return;
-    try {
-      const next = clone(state);
-      delete next.pendingMigration;
-      save(next);
-      state = next;
-      storage.removeItem(LEGACY_KEY_V1);
-    } catch {
-      /* 次に開いたとき、もう一度 */
-    }
+    if (!(await flushPendingImages())) return false;
+    // 入れ終えたつもりでも、保管庫に本当に全部あるかを最後に照らし合わせる
+    const keys = await images.keys().catch(() => undefined);
+    if (!keys) return false;
+    const have = new Set(keys);
+    return pm.keys.every((k) => have.has(k));
   }
+  /**
+   * 片付けてよい状態か。次のときは片付けない（保管した記録・移している途中の画像を消さないため）：
+   * 保存を止めている／移している途中／読み込みに問題があった（知らせを出している）／読めなかった記録を保管している
+   */
+  const canSweep = () => persist && !state.pendingMigration && status.state === 'ok' && backupKeys().length === 0;
   /** どのチェキにも使われていない画像を片付ける（保存に失敗したときの残りなど） */
   async function sweepOrphans(): Promise<void> {
-    if (!persist || state.pendingMigration) return;
+    if (!canSweep()) return;
     const keys = await images.keys().catch(() => [] as string[]);
     const used = new Set<string>();
     for (const c of state.chekis) {
       used.add(c.imageKey);
       if (c.thumbKey) used.add(c.thumbKey);
     }
-    for (const k of keys) if (!used.has(k) && !inFlight.has(k) && !pendingImages.has(k)) await images.remove(k).catch(() => undefined);
+    for (const k of keys) {
+      // 片付けの途中で状態が変わったら（読めない記録が見つかったなど）すぐやめる
+      if (!canSweep()) return;
+      if (!used.has(k) && !inFlight.has(k) && !pendingImages.has(k)) await images.remove(k).catch(() => undefined);
+    }
   }
   /** 開いたときの片付け（テストで終わりを待てるよう Promise を持っておく） */
   const ready: Promise<void> = finishMigration().then(sweepOrphans, sweepOrphans);
@@ -414,6 +485,20 @@ export function createMockRepositories(
     return r;
   }
   const ok = <T,>(v: T) => delay(clone(v), latency);
+  /** 値がおかしければ ValidationError */
+  const check = (problem: string | undefined) => {
+    if (problem) throw new ValidationError(problem);
+  };
+  /** 読んだときと同じ版か（ちがえば ConflictError） */
+  const sameVersion = (row: { createdAt: string; updatedAt?: string }, ifUpdatedAt?: string) => {
+    if (ifUpdatedAt !== undefined && (row.updatedAt ?? row.createdAt) !== ifUpdatedAt) throw new ConflictError();
+  };
+  /** 同じ時刻の2回の書き込みでも版が変わるよう、前の版より必ず新しい時刻にする */
+  const nextVersion = (prev?: string) => {
+    const t = now();
+    if (!prev || t > prev) return t;
+    return new Date(new Date(prev).getTime() + 1).toISOString();
+  };
 
   const groupById = new Map(GROUPS.map((g) => [g.id, g]));
   const memberPrefs = (m: Member) => m.affiliations.flatMap((a) => {
@@ -461,12 +546,21 @@ export function createMockRepositories(
     });
   };
   const sortCheki = (a: Cheki, b: Cheki) => b.takenOn.localeCompare(a.takenOn) || b.createdAt.localeCompare(a.createdAt);
-  /** 参戦記録のチェキ代を直す（チェキをつなぐ・外すときに選んだ分） */
-  const adjustRecords = (s: UserState, o?: ChekiSaveOptions) => {
-    for (const a of o?.adjustRecordYen ?? []) {
+  /**
+   * チェキの金額と参戦記録のチェキ代を合わせる（つなぐ・外す・金額を変えたとき）。
+   * 画面で選んだもの（o.money）を、保存の時点の最新のデータで planChekiMoney に通して、同じ書き込みの中で直す。
+   */
+  const applyMoney = (s: UserState, c: Cheki, before: Pick<Cheki, 'id' | 'recordId' | 'priceYen' | 'includedYen'> | undefined, o?: ChekiSaveOptions) => {
+    const plan = planChekiMoney({ before, priceYen: c.priceYen, recordId: c.recordId, records: s.records, chekis: s.chekis, choices: o?.money });
+    for (const a of plan.adjust) {
       const r = s.records.find((x) => x.id === a.recordId);
-      if (r) r.chekiYen = Math.max(0, r.chekiYen + Math.round(a.deltaYen));
+      if (!r) continue;
+      r.chekiYen = Math.max(0, r.chekiYen + Math.round(a.deltaYen));
+      r.updatedAt = nextVersion(r.updatedAt ?? r.createdAt);
     }
+    if (plan.includedYen === 'unchanged') return;
+    if (plan.includedYen === undefined) delete c.includedYen;
+    else c.includedYen = plan.includedYen;
   };
 
   const repos: Repositories = {
@@ -572,6 +666,7 @@ export function createMockRepositories(
       get: (id) => ok(state.chekis.find((c) => c.id === id)),
       create: async (input: NewCheki, image: ChekiImageInput, o?: ChekiSaveOptions) => {
         if (!persist) throw new StorageReadOnlyError(readOnlyReason);
+        check(chekiProblem(input));
         const id = newId('cheki');
         const imageKey = `img_${id}`;
         const thumbKey = image.thumb ? `thumb_${id}` : undefined;
@@ -587,9 +682,14 @@ export function createMockRepositories(
             written.push(thumbKey);
           }
           const c = mutate((s) => {
-            const c: Cheki = { ...input, id, imageKey, ...(thumbKey ? { thumbKey } : {}), createdAt: now() };
+            const t = now();
+            const c: Cheki = { ...input, id, imageKey, ...(thumbKey ? { thumbKey } : {}), createdAt: t, updatedAt: t };
+            if (s.records.every((r) => r.id !== c.recordId)) delete c.recordId;
+            delete c.includedYen; // 記録に入っている額は、ここで決める（入力からは受け取らない）
+            for (const k of Object.keys(c) as (keyof Cheki)[]) if (c[k] === undefined) delete c[k];
+            applyMoney(s, c, undefined, o);
+            check(chekiProblem(c));
             s.chekis.push(c);
-            adjustRecords(s, o);
             return c;
           });
           return await ok(c);
@@ -606,9 +706,17 @@ export function createMockRepositories(
           mutate((s) => {
             const c = s.chekis.find((x) => x.id === id);
             if (!c) throw new Error('チェキが見つかりません');
-            Object.assign(c, patch);
+            sameVersion(c, o?.ifUpdatedAt);
+            const before = { id: c.id, recordId: c.recordId, priceYen: c.priceYen, includedYen: c.includedYen };
+            const { includedYen: _ignored, ...rest } = patch;
+            Object.assign(c, rest);
             if ('recordId' in patch && !patch.recordId) delete c.recordId;
-            adjustRecords(s, o);
+            if (c.recordId && s.records.every((r) => r.id !== c.recordId)) delete c.recordId;
+            for (const k of Object.keys(c) as (keyof Cheki)[]) if (c[k] === undefined) delete c[k];
+            // 記録につないでいないチェキは、金額をまるごと支出として数える（applyMoney が includedYen を消す）
+            applyMoney(s, c, before, o);
+            check(chekiProblem(c));
+            c.updatedAt = nextVersion(c.updatedAt ?? c.createdAt);
             return c;
           }),
         ),
@@ -646,20 +754,32 @@ export function createMockRepositories(
             .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)),
         ),
       getRecord: (id) => ok(state.records.find((r) => r.id === id)),
-      createRecord: (input: NewRecord) =>
-        ok(
+      createRecord: (input: NewRecord) => {
+        const clean: NewRecord = { ...input, chekiShots: normalizeShots(input.chekiShots ?? []) };
+        delete clean.legacyChekiByMember;
+        check(recordProblem(clean));
+        return ok(
           mutate((s) => {
-            const r: AttendanceRecord = { ...input, id: newId('rec'), createdAt: now() };
+            const t = now();
+            const r: AttendanceRecord = { ...clean, id: newId('rec'), createdAt: t, updatedAt: t };
             s.records.push(r);
             return r;
           }),
-        ),
-      updateRecord: (id, patch) =>
+        );
+      },
+      updateRecord: (id, patch, o) =>
         ok(
           mutate((s) => {
             const r = s.records.find((x) => x.id === id);
             if (!r) throw new Error('記録が見つかりません');
+            sameVersion(r, o?.ifUpdatedAt);
             Object.assign(r, patch);
+            r.chekiShots = normalizeShots(r.chekiShots ?? []);
+            // 内訳を入れ直したら、前の版の内訳（そのまま残していたもの）は消す。
+            // 内訳が空のまま保存したとき（ほかの項目だけ直した）は残す。消すときは legacyChekiByMember: undefined を渡す
+            if ((patch.chekiShots?.length ?? 0) > 0 || ('legacyChekiByMember' in patch && !patch.legacyChekiByMember)) delete r.legacyChekiByMember;
+            check(recordProblem(r));
+            r.updatedAt = nextVersion(r.updatedAt ?? r.createdAt);
             return r;
           }),
         ),
@@ -667,26 +787,38 @@ export function createMockRepositories(
         ok(
           mutate((s) => {
             s.records = s.records.filter((r) => r.id !== id);
-            for (const c of s.chekis) if (c.recordId === id) delete c.recordId; // チェキは残し、つながりだけ外す
+            // チェキは残し、つながりだけ外す（記録に入れていた金額は、これからはチェキの支出として数える）
+            for (const c of s.chekis)
+              if (c.recordId === id) {
+                delete c.recordId;
+                delete c.includedYen;
+                c.updatedAt = nextVersion(c.updatedAt ?? c.createdAt);
+              }
           }),
         ),
       listExpenses: (o) =>
         ok(state.expenses.filter((e) => (!o?.from || e.date >= o.from) && (!o?.to || e.date <= o.to)).sort((a, b) => b.date.localeCompare(a.date))),
       getExpense: (id) => ok(state.expenses.find((e) => e.id === id)),
-      createExpense: (input: NewExpense) =>
-        ok(
+      createExpense: (input: NewExpense) => {
+        check(expenseProblem(input));
+        return ok(
           mutate((s) => {
-            const e: Expense = { ...input, id: newId('exp'), createdAt: now() };
+            const t = now();
+            const e: Expense = { ...input, id: newId('exp'), createdAt: t, updatedAt: t };
             s.expenses.push(e);
             return e;
           }),
-        ),
-      updateExpense: (id, patch) =>
+        );
+      },
+      updateExpense: (id, patch, o) =>
         ok(
           mutate((s) => {
             const e = s.expenses.find((x) => x.id === id);
             if (!e) throw new Error('支出が見つかりません');
+            sameVersion(e, o?.ifUpdatedAt);
             Object.assign(e, patch);
+            check(expenseProblem(e));
+            e.updatedAt = nextVersion(e.updatedAt ?? e.createdAt);
             return e;
           }),
         ),
@@ -704,11 +836,21 @@ export function createMockRepositories(
       getStorageStatus: () => ok(status),
       exportBackup: () => ok(status.backupKey ? (storage?.getItem(status.backupKey) ?? undefined) : undefined),
       dismissStorageIssue: () => {
-        // 新しい版のデータのときは、閉じても保存は止めたまま（上書きしない）
-        if (status.state === 'corrupt') writeStatus({ state: 'ok' });
+        // 新しい版のデータのときは、閉じても保存は止めたまま（上書きしない）。保管した記録は消さない（画像も片付けない）
+        if (status.state === 'corrupt' || status.state === 'partial') writeStatus({ state: 'ok' });
+        return delay(undefined, latency);
+      },
+      hasBackups: () => ok(backupKeys().length > 0),
+      discardBackups: async () => {
+        if (!persist) throw new StorageReadOnlyError(readOnlyReason);
+        for (const k of backupKeys()) storage?.removeItem(k);
+        storage?.removeItem(BACKUP_INDEX_KEY);
+        if (status.state === 'corrupt' || status.state === 'partial') writeStatus({ state: 'ok' });
+        await sweepOrphans();
         return delay(undefined, latency);
       },
       reset: async (mode) => {
+        const before = state;
         mutate((s) => {
           const fresh = mode === 'sample' ? sampleState() : emptyState(s.settings);
           if (mode === 'sample') fresh.settings = s.settings; // 見た目の設定は残す
@@ -717,9 +859,17 @@ export function createMockRepositories(
         });
         // 画像の保管庫も空にする（画面から消えても端末に残らないように）。移している途中の v1 も消す
         pendingImages.clear();
-        await images.clear().catch(() => undefined);
         storage?.removeItem(LEGACY_KEY_V1);
-        return delay(undefined, latency);
+        let imagesCleared = true;
+        if (backupKeys().length) {
+          // 読めなかった記録を保管しているあいだは、その画像を守る（いまの記録の画像だけを消す）
+          for (const c of before.chekis)
+            for (const k of [c.imageKey, c.thumbKey])
+              if (k && !k.startsWith('placeholder:')) await images.remove(k).catch(() => void (imagesCleared = false));
+        } else {
+          await images.clear().catch(() => void (imagesCleared = false));
+        }
+        return delay({ imagesCleared }, latency);
       },
       isWritable: () => ok(persist),
     },

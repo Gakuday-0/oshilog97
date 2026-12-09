@@ -551,3 +551,26 @@
   font-size: var(--fs-meta);
   color: var(--c-danger);
 }
+
+/* 内訳の「推し以外」の印と、推し以外のメンバーを足す場所 */
+.perTag {
+  font-size: var(--fs-label);
+  font-weight: 500;
+  color: var(--c-text-2);
+  white-space: nowrap;
+}
+.othersBox {
+  display: grid;
+  gap: var(--sp-2);
+  margin: var(--sp-2) 0 var(--sp-3);
+}
+.countNote {
+  margin: var(--sp-2) 0 var(--sp-3);
+  font-size: var(--fs-sm);
+  color: var(--c-text-2);
+  line-height: 1.6;
+}
+.countNote a {
+  color: var(--c-accent);
+  text-decoration: underline;
+}

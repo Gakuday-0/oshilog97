@@ -26,6 +26,8 @@ import { useMutation, useQuery } from '../../data/RepositoryProvider';
 import type { NewExpense } from '../../data/repositories';
 import { useDirectoryIndex } from '../../hooks/useDirectoryIndex';
 import { useDraft } from '../../hooks/useDraft';
+import { DraftConflict } from '../shared/DraftConflict';
+import { userMessage } from '../../data/errors';
 import { useTabNav } from '../../app/TabNav';
 import { todayISO } from '../../domain/date';
 import { EXPENSE_CATEGORIES, overlapsRecord } from '../../domain/aggregate';
@@ -49,22 +51,23 @@ export function ExpenseFormScreen() {
 
   let initial: NewExpense;
   if (existing.data) {
-    const { id: _id, createdAt: _c, ...rest } = existing.data;
+    const { id: _id, createdAt: _c, updatedAt: _u, ...rest } = existing.data;
     initial = rest;
   } else initial = { date: todayISO(), category: 'online', title: '', amountYen: 0, memo: '' };
-  return <ExpenseForm key={`${expenseId ?? 'new'}:${gen}`} expenseId={expenseId} title={title} initial={initial} onReset={() => setGen((n) => n + 1)} />;
+  const base = existing.data ? (existing.data.updatedAt ?? existing.data.createdAt) : undefined;
+  return <ExpenseForm key={`${expenseId ?? 'new'}:${gen}`} expenseId={expenseId} title={title} initial={initial} base={base} onReset={() => setGen((n) => n + 1)} />;
 }
 
 /** 参戦記録と重なりそうなときの言い方 */
 const OVERLAP_WORD: Partial<Record<ExpenseCategory, string>> = { ticket: 'チケット代', cheki: 'チェキ代', goods: '物販の金額', transport: '交通費' };
 
-function ExpenseForm({ expenseId, title, initial, onReset }: { expenseId?: string; title: string; initial: NewExpense; onReset: () => void }) {
+function ExpenseForm({ expenseId, title, initial, base, onReset }: { expenseId?: string; title: string; initial: NewExpense; base?: string; onReset: () => void }) {
   const navigate = useNavigate();
   const tabNav = useTabNav();
   const toast = useToast();
   const dir = useDirectoryIndex();
   // 入力の途中で離れても、戻れば続きから（保存・破棄で消す）
-  const draft = useDraft<NewExpense>(expenseId ? `expense:${expenseId}` : 'expense:new', initial);
+  const draft = useDraft<NewExpense>(expenseId ? `expense:${expenseId}` : 'expense:new', initial, base);
   const v = draft.value ?? initial;
   const setV = draft.setValue;
   const initialJson = useMemo(() => JSON.stringify(initial), [initial]);
@@ -81,7 +84,10 @@ function ExpenseForm({ expenseId, title, initial, onReset }: { expenseId?: strin
   const [groupOpen, setGroupOpen] = useState(false);
   const closeConfirm = useCallback(() => setConfirm(false), []);
   const closeGroup = useCallback(() => setGroupOpen(false), []);
-  const save = useMutation((r, input: NewExpense) => (expenseId ? r.activity.updateExpense(expenseId, input) : r.activity.createExpense(input)), ['activity']);
+  const save = useMutation(
+    (r, input: NewExpense, ifUpdatedAt?: string) => (expenseId ? r.activity.updateExpense(expenseId, input, { ifUpdatedAt }) : r.activity.createExpense(input)),
+    ['activity'],
+  );
   const remove = useMutation((r, id: string) => r.activity.removeExpense(id), ['activity']);
   const set = <K extends keyof NewExpense>(k: K, val: NewExpense[K]) => setV((x) => ({ ...x, [k]: val }));
 
@@ -150,11 +156,11 @@ function ExpenseForm({ expenseId, title, initial, onReset }: { expenseId?: strin
     setErrors(e);
     if (Object.keys(e).length) return;
     try {
-      await save.run({ ...v, title: v.title.trim() });
+      await save.run({ ...v, title: v.title.trim() }, draft.base);
       toast(expenseId ? '保存しました' : '支出を記録しました');
       done(v.date.slice(0, 7));
     } catch (err) {
-      toast(err instanceof Error ? err.message : '保存できませんでした');
+      toast(userMessage(err, '保存できませんでした。もう一度お試しください'));
     }
   };
   const cancel = () => {
@@ -166,7 +172,8 @@ function ExpenseForm({ expenseId, title, initial, onReset }: { expenseId?: strin
     <Screen title={title} back noTabBar>
       <FormBody onSubmit={submit}>
         {draft.saveFailed && <Notice kind="info" title="入力の続きを端末に覚えられません">端末の空きが足りません。このまま保存すれば記録は残ります。</Notice>}
-        {draft.restored && dirty && (
+        {draft.conflict && dirty && <DraftConflict what="この支出" onTakeSaved={draft.takeSaved} onKeepDraft={draft.keepDraft} />}
+        {draft.restored && dirty && !draft.conflict && (
           <Notice kind="info" title="入力の途中から表示しています">
             前に入れかけた内容を残していました。
             <Button

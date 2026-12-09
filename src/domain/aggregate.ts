@@ -75,14 +75,104 @@ export function normalizeShots(shots: { memberIds: ID[]; count: number }[]): { m
   return [...byKey.values()];
 }
 /**
- * チェキを参戦記録につなぐ／外すときの、記録のチェキ代への影響。
- * - つなぐ：記録のチェキ代にこのチェキの金額が入っていなければ、足すかを聞く（入っていなければ支出から消えてしまうため）
- * - 外す：記録のチェキ代から引くかを聞く（引かなければ、チェキの金額と記録の両方で二重に数える）
+ * このチェキの金額のうち、つないだ参戦記録の「チェキ代」に入っている額。
+ * 記録につないでいなければ 0。前の版のデータ（includedYen が無い）は、金額がまるごと入っているとみなす。
  */
-export function linkPriceChange(price: number | undefined, from: AttendanceRecord | undefined, to: AttendanceRecord | undefined): { link?: { record: AttendanceRecord; price: number }; unlink?: { record: AttendanceRecord; price: number } } | undefined {
-  const p = price ?? 0;
-  if (p <= 0 || from?.id === to?.id) return undefined;
-  return { ...(to ? { link: { record: to, price: p } } : {}), ...(from ? { unlink: { record: from, price: p } } : {}) };
+export function chekiIncludedYen(c: Pick<Cheki, 'recordId' | 'priceYen' | 'includedYen'>): number {
+  if (!c.recordId) return 0;
+  const p = c.priceYen ?? 0;
+  return Math.max(0, Math.min(p, c.includedYen ?? p));
+}
+/** 記録のチェキ代のうち、まだどのチェキにも割り当てていない額（exceptId のチェキは数えない） */
+export function recordChekiRoom(r: AttendanceRecord, chekis: Pick<Cheki, 'id' | 'recordId' | 'priceYen' | 'includedYen'>[], exceptId?: ID): number {
+  let used = 0;
+  for (const c of chekis) if (c.recordId === r.id && c.id !== exceptId) used += chekiIncludedYen(c);
+  return Math.max(0, r.chekiYen - used);
+}
+
+/** つなぐとき：'add' 記録のチェキ代に足す／'keep' 記録のチェキ代に入っているものとする。'' は決まりどおり */
+export type ChekiLinkChoice = '' | 'add' | 'keep';
+/** 外すとき：'subtract' 記録のチェキ代から引く／'keep' そのまま */
+export type ChekiUnlinkChoice = '' | 'subtract' | 'keep';
+/** つないだまま金額を変えたとき：'sync' 記録のチェキ代も直す／'keep' そのまま */
+export type ChekiSyncChoice = '' | 'sync' | 'keep';
+export interface ChekiMoneyChoices {
+  link?: ChekiLinkChoice;
+  unlink?: ChekiUnlinkChoice;
+  sync?: ChekiSyncChoice;
+}
+export interface ChekiMoneyPlan {
+  /** つなぐ先の記録に、この金額をどう入れるか。room：記録のチェキ代のうち、まだほかのチェキに割り当てていない額 */
+  link?: { record: AttendanceRecord; price: number; room: number; add: boolean };
+  /** 前の記録から外すとき。amount：記録のチェキ代から引ける額（このチェキの分） */
+  unlink?: { record: AttendanceRecord; amount: number; subtract: boolean };
+  /** つないだまま金額を変えたとき。before：記録に入っていた額／after：新しい金額 */
+  sync?: { record: AttendanceRecord; before: number; after: number; delta: number; room: number; apply: boolean };
+  /** 記録のチェキ代の直し方 */
+  adjust: { recordId: ID; deltaYen: number }[];
+  /** 保存するチェキの includedYen。'unchanged' は前のまま（金額もつなぎ先も変わっていない） */
+  includedYen: number | undefined | 'unchanged';
+  /** 記録のチェキ代とは別に、このチェキの金額として数える額 */
+  extraYen: number;
+}
+
+/**
+ * チェキの金額と参戦記録のチェキ代を、チェキ1枚ごとに合わせる決まり（登録・編集で同じ）。
+ * - つなぐ：記録のチェキ代に、まだほかのチェキに割り当てていない額がこの金額以上あれば「もう入っている」。足りなければ「足す」が既定
+ *   （同じ記録に2枚目・3枚目をつなぐときも、1枚ずつ判断する。足さないときは、入りきらない分を別に数える＝消えない）
+ * - 外す：このチェキの分として記録に入れていた額を引くのが既定（関係のないチェキ代は引かない）
+ * - つないだまま金額を変える：記録のチェキ代も同じだけ直すのが既定
+ * 画面はこれで中身を見せ、保存（リポジトリ）は最新のデータでもう一度これを使う。
+ */
+export function planChekiMoney(args: {
+  /** 編集のとき、保存してあったチェキ */
+  before?: Pick<Cheki, 'id' | 'recordId' | 'priceYen' | 'includedYen'>;
+  priceYen: number | undefined;
+  recordId: ID | undefined;
+  records: AttendanceRecord[];
+  chekis: Pick<Cheki, 'id' | 'recordId' | 'priceYen' | 'includedYen'>[];
+  choices?: ChekiMoneyChoices;
+}): ChekiMoneyPlan {
+  const { before, records, chekis } = args;
+  const choices = args.choices ?? {};
+  const p = Math.max(0, args.priceYen ?? 0);
+  const find = (id?: ID) => (id ? records.find((r) => r.id === id) : undefined);
+  const from = find(before?.recordId);
+  const to = find(args.recordId);
+  const beforeIncluded = from && before ? chekiIncludedYen(before) : 0;
+  const adjust: ChekiMoneyPlan['adjust'] = [];
+
+  // 同じ記録につないだまま
+  if (from && to && from.id === to.id) {
+    if (p === (before?.priceYen ?? 0)) return { adjust, includedYen: 'unchanged', extraYen: p - beforeIncluded };
+    const room = recordChekiRoom(to, chekis, before?.id);
+    const apply = choices.sync ? choices.sync === 'sync' : true;
+    let included: number;
+    let delta = 0;
+    if (apply) {
+      delta = Math.max(p - beforeIncluded, -to.chekiYen);
+      if (delta !== 0) adjust.push({ recordId: to.id, deltaYen: delta });
+      included = p;
+    } else included = Math.min(p, room);
+    return { sync: { record: to, before: beforeIncluded, after: p, delta, room, apply }, adjust, includedYen: included, extraYen: p - included };
+  }
+
+  let unlink: ChekiMoneyPlan['unlink'];
+  if (from) {
+    const amount = Math.min(beforeIncluded, from.chekiYen);
+    if (amount > 0) {
+      const subtract = choices.unlink ? choices.unlink === 'subtract' : true;
+      if (subtract) adjust.push({ recordId: from.id, deltaYen: -amount });
+      unlink = { record: from, amount, subtract };
+    }
+  }
+  if (!to) return { ...(unlink ? { unlink } : {}), adjust, includedYen: undefined, extraYen: p };
+  if (p === 0) return { ...(unlink ? { unlink } : {}), adjust, includedYen: 0, extraYen: 0 };
+  const room = recordChekiRoom(to, chekis, before?.id);
+  const add = choices.link ? choices.link === 'add' : room < p;
+  const included = add ? p : Math.min(p, room);
+  if (add) adjust.push({ recordId: to.id, deltaYen: p });
+  return { ...(unlink ? { unlink } : {}), link: { record: to, price: p, room, add }, adjust, includedYen: included, extraYen: p - included };
 }
 
 /** 参戦記録を支出の行に分ける（支出管理の一覧と集計で使う） */
@@ -92,7 +182,7 @@ export interface ExpenseLine {
   category: ExpenseCategory;
   title: string;
   amountYen: number;
-  /** record：参戦記録の費用 / expense：支出管理で入れた支出 / cheki：記録につながっていないチェキの金額 */
+  /** record：参戦記録の費用 / expense：支出管理で入れた支出 / cheki：チェキの金額（記録につながっていない、または記録のチェキ代に入っていない分） */
   source: 'record' | 'expense' | 'cheki';
   sourceId: ID;
 }
@@ -115,8 +205,15 @@ export function toExpenseLines(records: AttendanceRecord[], expenses: Expense[],
     lines.push({ key: e.id, date: e.date, category: e.category, title: e.title, amountYen: e.amountYen, source: 'expense', sourceId: e.id });
   const recIds = allRecordIds ?? new Set(records.map((r) => r.id));
   for (const c of chekis) {
-    if (linkedRecordId(c, recIds) || !c.priceYen) continue;
-    lines.push({ key: `cheki:${c.id}`, date: c.takenOn, category: 'cheki', title: c.eventName ? `チェキ（${c.eventName}）` : 'チェキ', amountYen: c.priceYen, source: 'cheki', sourceId: c.id });
+    if (!c.priceYen) continue;
+    const name = c.eventName ? `チェキ（${c.eventName}）` : 'チェキ';
+    if (linkedRecordId(c, recIds)) {
+      // 記録につないだチェキ：記録のチェキ代に入っていない分だけを足す（入っている分は記録の金額で数える）
+      const extra = c.priceYen - chekiIncludedYen(c);
+      if (extra > 0) lines.push({ key: `cheki:${c.id}`, date: c.takenOn, category: 'cheki', title: `${name}・記録のチェキ代とは別`, amountYen: extra, source: 'cheki', sourceId: c.id });
+      continue;
+    }
+    lines.push({ key: `cheki:${c.id}`, date: c.takenOn, category: 'cheki', title: name, amountYen: c.priceYen, source: 'cheki', sourceId: c.id });
   }
   return lines.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.key.localeCompare(b.key)));
 }

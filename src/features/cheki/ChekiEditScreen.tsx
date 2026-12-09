@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { useNavigate } from 'react-router';
-import { Button, ChipGroup, EmptyState, LinkButton, Loading, Notice, Screen, SubmitBar } from '../../components';
+import { Button, ChipGroup, EmptyState, LinkButton, Loading, Notice, Screen, SubmitBar, useToast } from '../../components';
 import type { ChekiEdit } from '../../domain/types';
-import { DEFAULT_EDIT, setDraft, useChekiDraft } from './draftStore';
+import { DEFAULT_EDIT, saveDraftEdit, setDraft, useChekiDraft } from './draftStore';
 import { useAddFlowGuard, useLeaveFinishedFlow } from './flowGuard';
 import { bakeEdit, cropBox, filterCss, loadForCanvas, panOffset, pannable, renderEdited, supportsCanvasFilter, type Loaded } from './imageTools';
 import { Pad, Steps } from './parts';
@@ -26,6 +26,13 @@ export function ChekiEditScreen() {
   useEffect(() => {
     if (loadedEdit) setEdit(loadedEdit);
   }, [loadedEdit]);
+  // 編集の値は変えるたびに端末に残す（「次へ」の前にアプリを閉じても、ここから続けられる）。少し待ってまとめて書く
+  useEffect(() => {
+    if (!draft) return;
+    const t = setTimeout(() => saveDraftEdit(edit), 300);
+    return () => clearTimeout(t);
+  }, [draft, edit]);
+  const toast = useToast();
   const [src, setSrc] = useState<Loaded | null>(null);
   const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -90,11 +97,19 @@ export function ChekiEditScreen() {
 
   const next = async () => {
     setSaving(true);
-    const result = await bakeEdit(draft.image, edit);
-    const ok = setDraft({ ...draft, edit, result });
+    let result: Awaited<ReturnType<typeof bakeEdit>>;
+    try {
+      result = await bakeEdit(draft.image, edit);
+    } catch {
+      setSaving(false);
+      setFailed(true);
+      return;
+    }
+    // 画像を端末に残し終えてから進む（残せなくても、開いている間は続けられる。閉じると残らないことを知らせる）
+    const ok = await setDraft({ ...draft, edit, result });
     setSaving(false);
-    if (ok) navigate('/cheki/new/info');
-    else setFailed(true);
+    if (!ok) toast('編集した画像を端末に一時保存できませんでした。登録するまでアプリを閉じないでください');
+    navigate('/cheki/new/info');
   };
 
   return (

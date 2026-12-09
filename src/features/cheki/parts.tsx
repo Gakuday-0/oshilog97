@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import { ChekiFrame } from '../../components';
 import type { Cheki, ChekiEdit } from '../../domain/types';
-import { useChekiImage } from '../../hooks/useChekiImage';
+import { useChekiImageState } from '../../hooks/useChekiImage';
+import { Button } from '../../components';
 import { filterCss } from './imageTools';
 import s from './cheki.module.css';
 
@@ -11,8 +12,20 @@ import s from './cheki.module.css';
  * 小さい表示（sm）は一覧用の小さい画像を使う。
  */
 export function ChekiView({ cheki, colorOf, size = 'md', caption, alt }: { cheki: Cheki; colorOf: (id: string) => string | undefined; size?: 'sm' | 'md' | 'lg'; caption?: ReactNode; alt: string }) {
-  const src = useChekiImage(cheki, colorOf, size === 'sm' ? 'thumb' : 'full');
-  return <EditedFrame src={src} edit={cheki.edit} size={size} caption={caption} alt={alt} />;
+  const img = useChekiImageState(cheki, colorOf, size === 'sm' ? 'thumb' : 'full');
+  return (
+    <>
+      <EditedFrame src={img.src} edit={cheki.edit} size={size} caption={caption} alt={alt} />
+      {img.failed && size !== 'sm' && (
+        <p className={s.imageFailed} role="status">
+          画像を読み込めませんでした。
+          <Button variant="text" size="sm" icon="rotate" onClick={img.retry}>
+            もう一度
+          </Button>
+        </p>
+      )}
+    </>
+  );
 }
 
 /** まだ保存していない画像（追加の流れの途中）の表示 */

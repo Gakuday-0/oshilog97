@@ -54,3 +54,15 @@ export function affiliationEnd(m: Member, groupId: ID): Affiliation | undefined 
   if (isCurrentMemberOf(m, groupId)) return undefined;
   return [...m.affiliations].reverse().find((a) => a.groupId === groupId && a.to);
 }
+
+/**
+ * チェキに写った人の、撮った日のグループ。
+ * チェキに覚えてある所属（memberGroups：兼任の人が選んだもの）があればそれ。なければ撮った日の所属から（兼任なら、チェキのグループを先に）。
+ * 撮った日の所属が名鑑からわからない（加入の前・所属の記録がない時期）ときは ''：いまのグループを当時のものとして出さない。
+ */
+export function chekiMemberGroup(m: Member, c: { takenOn: ISODate; groupId?: ID; memberGroups?: Record<ID, ID> }): ID {
+  const saved = c.memberGroups?.[m.id];
+  if (saved) return saved;
+  const on = groupsOn(m, c.takenOn);
+  return on.find((g) => g === c.groupId) ?? on[0] ?? '';
+}

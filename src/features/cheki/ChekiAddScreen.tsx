@@ -1,6 +1,6 @@
 import { useState, type ChangeEvent } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
-import { Icon, Notice, Screen, placeholderSrc } from '../../components';
+import { Icon, Notice, Screen, placeholderSrc, useToast } from '../../components';
 import { useQuery } from '../../data/RepositoryProvider';
 import { formatDateDot, todayISO } from '../../domain/date';
 import { fileToDataUrl } from '../../lib/platform';
@@ -25,7 +25,8 @@ export function ChekiAddScreen() {
   const { draft: existing, loading: draftLoading } = useChekiDraft();
   const guard = useAddFlowGuard(!!existing || draftLoading);
 
-  const start = (image: string, source: ChekiDraft['source']) => {
+  const toast = useToast();
+  const start = async (image: string, source: ChekiDraft['source']) => {
     const next: ChekiDraft = { image, source, edit: { ...DEFAULT_EDIT } };
     // 続けて追加：前のチェキの情報で始める
     const keepCarry = carry ?? existing?.carry;
@@ -34,10 +35,9 @@ export function ChekiAddScreen() {
     if (fromRecord) next.recordId = fromRecord;
     // 新しく始めるときは、前の流れの入力欄を残さない（画像を選び直すだけなら入力は残す）
     if (!existing) setDraftForm(null);
-    if (!setDraft(next)) {
-      setError('画像が大きすぎて一時保存できませんでした。別の画像を選んでください。');
-      return;
-    }
+    // 画像を端末に残し終えてから進む。残せないときも（容量など）、開いている間は続けられるので知らせて進む
+    const ok = await setDraft(next);
+    if (!ok) toast('画像を端末に一時保存できませんでした。登録するまでアプリを閉じないでください');
     markFlowDone(false);
     navigate('/cheki/new/edit');
   };
@@ -49,7 +49,7 @@ export function ChekiAddScreen() {
     setError(null);
     setBusy(true);
     try {
-      start(await fileToDataUrl(file, 1600), source);
+      await start(await fileToDataUrl(file, 1600), source);
     } catch {
       setError('この画像は読み込めませんでした。別の写真を選んでください（iPhone の HEIC 形式など、読み込めない形式があります）。');
     } finally {
@@ -61,7 +61,7 @@ export function ChekiAddScreen() {
     const seed = `placeholder:sample-${Date.now().toString(36)}`;
     const colors: Record<string, string> = { a: '#2A55D4', b: '#22A6D9' };
     const src = placeholderSrc({ imageKey: seed, memberIds: ['a', 'b'], takenOn: todayISO(), kind: 'two_shot' }, (id) => colors[id]);
-    if (src) start(src, 'sample');
+    if (src) void start(src, 'sample');
   };
 
   return (
