@@ -1,0 +1,42 @@
+.frame {
+  background: #fbfbf8;
+  padding: 11.1% 7.4% 0;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.1);
+  color: #222;
+  width: 100%;
+}
+:root[data-base='dark'] .frame {
+  box-shadow: none;
+}
+.window {
+  aspect-ratio: 46 / 62;
+  overflow: hidden;
+  background: #ddd;
+}
+.window img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.caption {
+  /* 下の余白（実物は 18mm ≒ 幅の 33%） */
+  height: 0;
+  padding-bottom: 33%;
+  position: relative;
+  font-size: 11px;
+  line-height: 1.3;
+}
+.caption > * {
+  position: absolute;
+  inset: 8% 0 0;
+  display: flex;
+  justify-content: center;
+  text-align: center;
+  overflow: hidden;
+}
+.frame[data-size='lg'] .caption {
+  font-size: var(--fs-sm);
+}
+.frame[data-size='sm'] .caption {
+  font-size: 9px;
+}

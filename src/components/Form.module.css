@@ -1,0 +1,158 @@
+.form {
+  padding: 0 var(--gutter);
+}
+.group {
+  border: 0;
+  margin: var(--sp-6) 0 0;
+  padding: 0;
+  min-width: 0;
+}
+.group:first-child {
+  margin-top: var(--sp-2);
+}
+.legend {
+  display: block;
+  width: 100%;
+  font-size: var(--fs-meta);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--c-text-2);
+  border-bottom: var(--rule) solid var(--c-rule);
+  padding: 0 0 var(--sp-1);
+  margin-bottom: var(--sp-2);
+}
+.field {
+  padding: var(--sp-3) 0;
+}
+.label {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  margin-bottom: var(--sp-1);
+}
+.req {
+  font-size: var(--fs-label);
+  font-weight: 600;
+  color: var(--c-accent-ink);
+  border: 1px solid currentColor;
+  padding: 0 4px;
+  line-height: 1.5;
+}
+.input {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 12px;
+  border: 1px solid var(--c-line);
+  border-bottom-color: var(--c-text-3);
+  border-radius: var(--radius);
+  background: var(--c-bg);
+  font-size: 16px;
+  line-height: 1.5;
+  outline: none;
+  appearance: none;
+}
+.input:focus {
+  border-color: var(--c-text);
+  box-shadow: 0 0 0 1px var(--c-text);
+}
+.input[aria-invalid='true'] {
+  border-color: #c01f2b;
+}
+.area {
+  resize: vertical;
+  min-height: 92px;
+}
+.hint {
+  font-size: var(--fs-meta);
+  color: var(--c-text-3);
+  margin-top: var(--sp-1);
+}
+.error {
+  font-size: var(--fs-meta);
+  color: #c01f2b;
+  margin-top: var(--sp-1);
+  font-weight: 600;
+}
+:root[data-base='dark'] .error {
+  color: #ff6b76;
+}
+.affix {
+  position: relative;
+}
+.prefix {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--c-text-2);
+  pointer-events: none;
+}
+.affix .input {
+  padding-left: 30px;
+}
+.selectWrap {
+  position: relative;
+}
+.selectWrap::after {
+  content: '';
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  border-right: 1.75px solid var(--c-text-2);
+  border-bottom: 1.75px solid var(--c-text-2);
+  transform: translateY(-70%) rotate(45deg);
+  pointer-events: none;
+}
+.selectWrap .input {
+  padding-right: 36px;
+}
+.stepper {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius);
+  height: 46px;
+  max-width: 220px;
+}
+.stepper button {
+  width: 56px;
+  border: 0;
+  background: var(--c-surface);
+  font-size: 20px;
+  color: var(--c-text);
+}
+.stepper button:disabled {
+  color: var(--c-text-3);
+}
+.stepper output {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  grid-auto-flow: column;
+  gap: 2px;
+  font-size: var(--fs-lead);
+  font-weight: 700;
+}
+.stepper small {
+  font-size: var(--fs-meta);
+  font-weight: 500;
+  color: var(--c-text-2);
+}
+.submitBar {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  margin: var(--sp-6) calc(var(--gutter) * -1) 0;
+  padding: var(--sp-3) var(--gutter) calc(var(--sp-3) + var(--sab));
+  background: var(--c-bg);
+  border-top: var(--hairline) solid var(--c-line);
+  display: flex;
+  gap: var(--sp-2);
+}
+.submitBar > * {
+  flex: 1;
+}

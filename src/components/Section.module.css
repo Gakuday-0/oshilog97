@@ -1,0 +1,50 @@
+.section {
+  margin: var(--sp-6) var(--gutter) 0;
+}
+.section:first-child {
+  margin-top: var(--sp-2);
+}
+.head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  border-top: var(--rule) solid var(--c-rule);
+  padding-top: var(--sp-2);
+  margin-bottom: var(--sp-1);
+}
+.title {
+  font-size: var(--fs-lead);
+  font-weight: 700;
+  line-height: var(--lh-tight);
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+}
+.label {
+  font-size: var(--fs-label);
+  letter-spacing: 0.14em;
+  font-weight: 600;
+  color: var(--c-text-3);
+}
+.more {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: var(--fs-meta);
+  color: var(--c-text-2);
+  min-height: var(--tap);
+  margin: calc((var(--tap) - 1.4em) / -2) -4px;
+  padding: 0 4px;
+  white-space: nowrap;
+}
+.note {
+  font-size: var(--fs-meta);
+  color: var(--c-text-3);
+  margin-bottom: var(--sp-2);
+}
+.body {
+}
+.flush {
+  margin: 0 calc(var(--gutter) * -1);
+}

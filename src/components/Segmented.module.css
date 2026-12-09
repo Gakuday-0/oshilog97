@@ -1,0 +1,29 @@
+.wrap {
+  display: flex;
+  border-bottom: var(--hairline) solid var(--c-line);
+}
+.tab {
+  flex: 1;
+  min-height: var(--tap);
+  border: 0;
+  background: none;
+  color: var(--c-text-3);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  position: relative;
+  padding: 0 var(--sp-1);
+  white-space: nowrap;
+}
+.tab[aria-selected='true'] {
+  color: var(--c-text);
+  font-weight: 700;
+}
+.tab[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  left: var(--sp-2);
+  right: var(--sp-2);
+  bottom: -1px;
+  height: 3px;
+  background: var(--c-accent);
+}

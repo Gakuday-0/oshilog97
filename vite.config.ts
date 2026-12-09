@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite';
+import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 
 // Capacitor は dist/ を読み込む。相対パスにしておくと file:// やサブパスでも動く。

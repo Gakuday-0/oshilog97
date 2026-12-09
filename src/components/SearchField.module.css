@@ -1,0 +1,36 @@
+.wrap {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  border-bottom: 1px solid var(--c-text);
+  gap: var(--sp-2);
+}
+.icon {
+  color: var(--c-text-2);
+  display: flex;
+}
+.input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  font-size: 16px; /* iOS の自動拡大を防ぐため 16px 以上 */
+  height: 100%;
+  outline: none;
+}
+.input::placeholder {
+  color: var(--c-text-3);
+}
+.input::-webkit-search-cancel-button {
+  display: none;
+}
+.clear {
+  display: grid;
+  place-items: center;
+  width: var(--tap);
+  height: var(--tap);
+  margin-right: -12px;
+  border: 0;
+  background: none;
+  color: var(--c-text-2);
+}
