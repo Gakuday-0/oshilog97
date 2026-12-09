@@ -6,6 +6,8 @@ import { useMutation, useRepos } from '../../data/RepositoryProvider';
 import { todayISO } from '../../domain/date';
 import { downloadDataUrl } from '../../lib/platform';
 import { StorageNotice } from './StorageNotice';
+import { clearAllDrafts } from '../../hooks/useDraft';
+import { clearDraft as clearChekiDraft } from '../cheki/draftStore';
 import { APP_STAGE, APP_VERSION } from './shared';
 import s from './mypage.module.css';
 
@@ -39,7 +41,15 @@ export function SettingsScreen() {
 
   const onReset = async () => {
     if (!confirm) return;
-    await reset.run(confirm);
+    try {
+      await reset.run(confirm);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '消せませんでした。もう一度お試しください');
+      return;
+    }
+    // 入力途中の内容（チェキの追加の途中の画像も）も消す
+    clearAllDrafts();
+    clearChekiDraft();
     toast(confirm === 'sample' ? '見本の記録に戻しました' : '記録をすべて消しました');
     setConfirm(null);
   };
@@ -104,8 +114,8 @@ export function SettingsScreen() {
       <Sheet open={!!confirm} title={confirm === 'sample' ? '見本の記録に戻しますか' : '記録をすべて消しますか'} onClose={() => setConfirm(null)}>
         <p className={s.lead}>
           {confirm === 'sample'
-            ? 'いまの推し登録・参戦記録・支出・チェキ・プロフィールを消して、最初の見本の記録に入れ替えます。'
-            : '推し登録・参戦記録・支出・チェキ・プロフィールをすべて消します。テーマなどの見た目の設定は残ります。'}
+            ? 'いまの推し登録・参戦記録・支出・チェキ（画像も）・プロフィール・入力の途中の内容を消して、最初の見本の記録に入れ替えます。'
+            : '推し登録・参戦記録・支出・チェキ（画像も）・プロフィール・入力の途中の内容をすべて消します。テーマなどの見た目の設定は残ります。'}
         </p>
         <p className={s.lead}>
           <strong>元に戻せません。</strong>書き出したファイルからも、いまは戻せません。

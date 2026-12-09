@@ -178,6 +178,8 @@ function ProfileForm({ profile, onDone }: { profile: UserProfile; onDone: () => 
     <FormBody onSubmit={submit}>
       {guard.element}
       {draft.restored && <Notice kind="info" title="保存していない入力の続きです" />}
+      {draft.saveFailed && <Notice kind="info" title="入力の続きを端末に覚えられません">端末の空きが足りません。このまま保存すれば記録は残ります。</Notice>}
+
       {profile.isSample && !draft.restored && (
         <Notice kind="info" title="見本のプロフィールを書きかえます">
           保存すると、あなたのプロフィールになります。

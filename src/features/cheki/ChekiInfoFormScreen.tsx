@@ -16,22 +16,25 @@ import {
   SubmitBar,
   TextArea,
   TextInput,
+  ToggleRow,
   useLeaveGuard,
   useToast,
   YenInput,
+  Loading,
 } from '../../components';
 import { useTabNav } from '../../app/TabNav';
 import { useRegion } from '../../app/region';
 import { useMutation, useQuery, useRepos } from '../../data/RepositoryProvider';
-import type { ChekiImageInput, NewCheki } from '../../data/repositories';
-import { StorageFullError } from '../../data/errors';
+import type { ChekiSaveOptions, ChekiImageInput, NewCheki } from '../../data/repositories';
+import { userMessage } from '../../data/errors';
 import { formatDateDot, todayISO } from '../../domain/date';
 import { yen } from '../../domain/format';
-import { groupOn } from '../../domain/member';
+import { groupOn, groupsOn } from '../../domain/member';
+import { linkPriceChange } from '../../domain/aggregate';
 import type { AttendanceRecord, Cheki, ChekiEdit, ID, Member } from '../../domain/types';
 import { useDirectoryIndex, type DirectoryIndex } from '../../hooks/useDirectoryIndex';
 import { useDraft } from '../../hooks/useDraft';
-import { clearDraft, EMPTY_FORM, getDraft, getDraftForm, markFlowDone, setDraftForm, type ChekiFormValues } from './draftStore';
+import { clearDraft, EMPTY_FORM, getDraftForm, markFlowDone, setDraftForm, useChekiDraft, type ChekiFormValues } from './draftStore';
 import { useAddFlowGuard, useLeaveFinishedFlow } from './flowGuard';
 import { makeThumb } from './imageTools';
 import { CHEKI_KINDS, kindLabel } from './labels';
@@ -52,6 +55,9 @@ function fromCheki(c: Cheki): ChekiFormValues {
     priceYen: c.priceYen ?? 0,
     tags: c.tags.join('、'),
     memo: c.memo,
+    groupId: c.groupId ?? '',
+    priceLink: '',
+    priceUnlink: '',
   };
 }
 
@@ -82,13 +88,23 @@ function unlinkRecord(f: ChekiFormValues, r: AttendanceRecord | undefined): Chek
 
 const sameForm = (a: ChekiFormValues, b: ChekiFormValues) => JSON.stringify(a) === JSON.stringify(b);
 
+/**
+ * このチェキのグループ。選んであればそれ（撮った日にそのグループにいた場合だけ）。
+ * なければ撮った日の所属から（兼任なら、つないだ参戦記録の出演グループを先に）。
+ */
+function chekiGroupOf(m: Member, form: ChekiFormValues, linked: AttendanceRecord | undefined): ID {
+  const on = groupsOn(m, form.takenOn);
+  if (form.groupId && on.includes(form.groupId)) return form.groupId;
+  return groupOn(m, form.takenOn, linked?.groupIds ?? []);
+}
+
 /** 保存する中身（メンバーのグループは、撮った日の所属にする） */
-async function toPayload(form: ChekiFormValues, idx: DirectoryIndex, getMember: (id: ID) => Promise<Member | undefined>): Promise<NewCheki> {
+async function toPayload(form: ChekiFormValues, idx: DirectoryIndex, getMember: (id: ID) => Promise<Member | undefined>, linked?: AttendanceRecord): Promise<NewCheki> {
   const first = form.memberIds[0];
   const m = first ? (idx.member(first) ?? (await getMember(first).catch(() => undefined))) : undefined;
   return {
     memberIds: form.memberIds,
-    groupId: m ? groupOn(m, form.takenOn) : undefined,
+    groupId: m ? chekiGroupOf(m, form, linked) : undefined,
     takenOn: form.takenOn,
     eventName: form.eventName.trim(),
     venueId: form.venueId || undefined,
@@ -101,6 +117,34 @@ async function toPayload(form: ChekiFormValues, idx: DirectoryIndex, getMember: 
 }
 
 const validDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v);
+
+/** 前に保存していた、参戦記録とのつながりと金額（編集のとき） */
+interface Original {
+  recordId?: string;
+  priceYen?: number;
+}
+/**
+ * つなぐ・外すときの、記録のチェキ代への影響と、いまの選択（決まりどおりなら既定の値）。
+ * - つなぐ：記録のチェキ代が0円なら足す（足さないと、この金額が集計から消えるため）
+ * - 外す：記録のチェキ代が金額以上なら引く（引かないと、記録とチェキの両方で数えるため）
+ */
+function priceChoices(form: ChekiFormValues, original: Original | undefined, records: AttendanceRecord[] | undefined) {
+  const recordOf = (id?: string) => (id ? records?.find((r) => r.id === id) : undefined);
+  const from = recordOf(original?.recordId);
+  const to = recordOf(form.recordId);
+  const link = linkPriceChange(form.priceYen, from, to)?.link;
+  const unlink = linkPriceChange(original?.priceYen, from, to)?.unlink;
+  const add = link ? (form.priceLink === '' ? link.record.chekiYen === 0 : form.priceLink === 'add') : false;
+  const subtract = unlink ? (form.priceUnlink === '' ? unlink.record.chekiYen >= unlink.price : form.priceUnlink === 'subtract') : false;
+  return { link, unlink, add, subtract };
+}
+function adjustmentsOf(form: ChekiFormValues, original: Original | undefined, records: AttendanceRecord[] | undefined): ChekiSaveOptions {
+  const c = priceChoices(form, original, records);
+  const adj: { recordId: ID; deltaYen: number }[] = [];
+  if (c.link && c.add) adj.push({ recordId: c.link.record.id, deltaYen: c.link.price });
+  if (c.unlink && c.subtract) adj.push({ recordId: c.unlink.record.id, deltaYen: -c.unlink.price });
+  return adj.length ? { adjustRecordYen: adj } : {};
+}
 
 /** チェキの情報（新しく登録する／登録したものを編集する） */
 export function ChekiInfoFormScreen() {
@@ -115,11 +159,11 @@ function NewChekiInfo() {
   const toast = useToast();
   const idx = useDirectoryIndex();
   const repos = useRepos();
-  const draft = useMemo(() => getDraft(), []);
-  const guard = useAddFlowGuard(!!draft);
-  useLeaveFinishedFlow(!!draft);
+  const { draft, loading } = useChekiDraft();
+  const guard = useAddFlowGuard(!!draft || loading);
+  useLeaveFinishedFlow(!!draft || loading);
   const records = useQuery((r) => r.activity.listRecords(), [], ['activity']);
-  const create = useMutation((r, input: NewCheki, image: ChekiImageInput) => r.cheki.create(input, image), ['cheki', 'activity']);
+  const create = useMutation((r, input: NewCheki, image: ChekiImageInput, o: ChekiSaveOptions) => r.cheki.create(input, image, o), ['cheki', 'activity']);
   // 途中の入力（編集の画面に戻ってきたとき）があればそれを使う
   const [form, setFormState] = useState<ChekiFormValues | null>(() => (draft ? getDraftForm() : null));
   const [autoLinked, setAutoLinked] = useState(false);
@@ -129,6 +173,12 @@ function NewChekiInfo() {
   // 今日の参戦記録が1件だけのときだけ自動でつなぐ（複数なら選んでもらう）
   useEffect(() => {
     if (form || !draft) return;
+    // 開き直したあと：前に入れかけた入力欄
+    const saved = getDraftForm();
+    if (saved) {
+      setFormState(saved);
+      return;
+    }
     if (draft.carry) {
       setFormState({ ...EMPTY_FORM, ...draft.carry });
       return;
@@ -153,6 +203,13 @@ function NewChekiInfo() {
   }, [form, draft]);
 
   const title = 'チェキの情報';
+  if (loading) {
+    return (
+      <Screen title={title} back noTabBar>
+        <Loading />
+      </Screen>
+    );
+  }
   if (!draft) {
     return (
       <Screen title={title} back noTabBar>
@@ -173,16 +230,17 @@ function NewChekiInfo() {
     }
     setError(null);
     try {
-      const payload = await toPayload(form, idx, (id) => repos.directory.getMember(id));
+      const linked = records.data?.find((r) => r.id === form.recordId);
+      const payload = await toPayload(form, idx, (id) => repos.directory.getMember(id), linked);
       const thumb = await makeThumb(image);
-      const c = await create.run({ ...payload, edit }, { full: image, thumb });
+      const c = await create.run({ ...payload, edit }, { full: image, thumb }, adjustmentsOf(form, undefined, records.data));
       guard.allowLeave();
       clearDraft();
       markFlowDone(true);
       toast('チェキを登録しました');
       navigate(`/cheki/${c.id}`, { replace: true, state: { created: true } });
     } catch (e) {
-      setError(e instanceof StorageFullError ? e.message : '保存できませんでした。もう一度お試しください。');
+      setError(userMessage(e, '保存できませんでした。もう一度お試しください。'));
     }
   };
 
@@ -240,7 +298,8 @@ function EditChekiInfoBody({ cheki }: { cheki: Cheki }) {
   const dirty = !sameForm(form, initial);
   const guard = useLeaveGuard(dirty, { onDiscard: draft.clear });
   const records = useQuery((r) => r.activity.listRecords(), [], ['activity']);
-  const update = useMutation((r, id: string, patch: Partial<NewCheki>) => r.cheki.update(id, patch), ['cheki', 'activity']);
+  const update = useMutation((r, id: string, patch: Partial<NewCheki>, o: ChekiSaveOptions) => r.cheki.update(id, patch, o), ['cheki', 'activity']);
+  const original: Original = { recordId: cheki.recordId, priceYen: cheki.priceYen };
   const [error, setError] = useState<string | null>(null);
   const setForm: SetForm = (fn) => draft.setValue((f) => fn(f ?? initial));
 
@@ -251,8 +310,9 @@ function EditChekiInfoBody({ cheki }: { cheki: Cheki }) {
     }
     setError(null);
     try {
-      const payload = await toPayload(form, idx, (id) => repos.directory.getMember(id));
-      await update.run(cheki.id, payload);
+      const linked = records.data?.find((r) => r.id === form.recordId);
+      const payload = await toPayload(form, idx, (id) => repos.directory.getMember(id), linked);
+      await update.run(cheki.id, payload, adjustmentsOf(form, original, records.data));
       draft.clear();
       guard.allowLeave();
       toast('チェキの情報を保存しました');
@@ -260,7 +320,7 @@ function EditChekiInfoBody({ cheki }: { cheki: Cheki }) {
       if (tabNav) tabNav.back(`/cheki/${cheki.id}`);
       else navigate(`/cheki/${cheki.id}`, { replace: true });
     } catch (e) {
-      setError(e instanceof StorageFullError ? e.message : '保存できませんでした。もう一度お試しください。');
+      setError(userMessage(e, '保存できませんでした。もう一度お試しください。'));
     }
   };
 
@@ -270,6 +330,7 @@ function EditChekiInfoBody({ cheki }: { cheki: Cheki }) {
         form={form}
         setForm={setForm}
         records={records.data}
+        original={original}
         preview={<ChekiView cheki={cheki} colorOf={idx.colorOf} size="sm" alt="このチェキの画像" />}
         previewText={draft.restored && dirty ? '前に入力していた続きを表示しています。画像はそのままで、情報だけを編集します。' : '画像はそのままで、情報だけを編集します。'}
         defaultOpen
@@ -289,6 +350,7 @@ function InfoForm({
   form,
   setForm,
   records,
+  original,
   preview,
   previewText,
   autoLinked,
@@ -301,6 +363,8 @@ function InfoForm({
   form: ChekiFormValues;
   setForm: SetForm;
   records: AttendanceRecord[] | undefined;
+  /** 編集のとき、前に保存していたつながりと金額 */
+  original?: Original;
   preview: ReactNode;
   previewText: string;
   autoLinked?: boolean;
@@ -345,6 +409,11 @@ function InfoForm({
   const cur = idx.venue(form.venueId);
   if (cur && !venueOptions.some((o) => o.value === cur.id)) venueOptions.unshift({ value: cur.id, label: cur.name });
   const venueName = (r: AttendanceRecord) => idx.venue(r.venueId)?.name ?? r.venueName ?? '';
+  const price = priceChoices(form, original, records);
+  // 兼任の人：撮った日にいたグループが2つ以上なら、どのグループのチェキかを選べる
+  const firstMember = idx.member(form.memberIds[0]);
+  const groupsThatDay = firstMember && validDate(form.takenOn) ? groupsOn(firstMember, form.takenOn) : [];
+  const autoGroup = firstMember && validDate(form.takenOn) ? chekiGroupOf(firstMember, { ...form, groupId: '' }, linked) : '';
 
   const filled = [
     `種類：${kindLabel(form.kind)}`,
@@ -399,6 +468,15 @@ function InfoForm({
         ) : null}
 
         <MemberPicker value={form.memberIds} onChange={(ids) => set('memberIds', ids)} suggestedIds={suggested} suggestedTitle={linked ? 'この参戦記録のメンバー' : 'この日の参戦記録のメンバー'} />
+        {groupsThatDay.length >= 2 && firstMember && (
+          <Select
+            label={`${firstMember.name}のどのグループのチェキか`}
+            hint="撮った日に、2つ以上のグループに所属していました。"
+            options={groupsThatDay.map((g) => ({ value: g, label: idx.group(g)?.name ?? 'グループ' }))}
+            value={form.groupId && groupsThatDay.includes(form.groupId) ? form.groupId : autoGroup}
+            onValue={(v) => set('groupId', v)}
+          />
+        )}
       </FormGroup>
 
       <button type="button" className={s.disclosure} aria-expanded={open} aria-controls={detailsId} onClick={() => setOpen((o) => !o)}>
@@ -424,8 +502,32 @@ function InfoForm({
             label="金額（1枚）"
             value={form.priceYen}
             onValue={(n) => set('priceYen', n)}
-            hint={linked ? '参戦記録のチェキ代に含まれます（集計は記録の金額を使います）。' : '支出（チェキ）として集計に入ります。'}
+            hint={linked ? '参戦記録につないだチェキの金額は、記録のチェキ代で数えます。' : '支出（チェキ）として集計に入ります。'}
           />
+          {price.link && (
+            <ToggleRow
+              label="参戦記録のチェキ代に足す"
+              description={
+                price.add
+                  ? `記録「${price.link.record.title}」のチェキ代 ${yen(price.link.record.chekiYen)} に ${yen(price.link.price)} を足して ${yen(price.link.record.chekiYen + price.link.price)} にします。`
+                  : `記録「${price.link.record.title}」のチェキ代 ${yen(price.link.record.chekiYen)} に、この金額が入っているものとして数えます。${price.link.record.chekiYen === 0 ? '足さないと、この金額は集計に入りません。' : ''}`
+              }
+              checked={price.add}
+              onChange={(v) => set('priceLink', v ? 'add' : 'keep')}
+            />
+          )}
+          {price.unlink && (
+            <ToggleRow
+              label="前の参戦記録のチェキ代から引く"
+              description={
+                price.subtract
+                  ? `記録「${price.unlink.record.title}」のチェキ代 ${yen(price.unlink.record.chekiYen)} から ${yen(price.unlink.price)} を引きます。`
+                  : `記録「${price.unlink.record.title}」のチェキ代はそのまま。このチェキの金額は別の支出として数えるので、二重になることがあります。`
+              }
+              checked={price.subtract}
+              onChange={(v) => set('priceUnlink', v ? 'subtract' : 'keep')}
+            />
+          )}
           <TextInput label="タグ" value={form.tags} onValue={(v) => set('tags', v)} placeholder="例：冬衣装、生誕祭" hint="「、」で区切ると複数つけられます。アルバムでタグごとに絞り込めます。" />
           <TextArea label="メモ" value={form.memo} onValue={(v) => set('memo', v)} placeholder="話したこと、書いてもらった言葉など" />
         </FormGroup>

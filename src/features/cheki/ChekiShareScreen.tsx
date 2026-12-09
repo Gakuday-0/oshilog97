@@ -7,7 +7,8 @@ import { yen } from '../../domain/format';
 import type { Cheki } from '../../domain/types';
 import { useChekiImage } from '../../hooks/useChekiImage';
 import { useDirectoryIndex } from '../../hooks/useDirectoryIndex';
-import { buildSharePayload, SHARE_DEFAULT, type ShareFacts, type ShareLayout, type ShareVisibility } from '../../lib/chekiShare';
+import { buildSharePayload, SHARE_DEFAULT, shareFileName, type ShareFacts, type ShareLayout, type ShareVisibility } from '../../lib/chekiShare';
+import { groupOn, nameOn } from '../../domain/member';
 import { downloadDataUrl, shareContent } from '../../lib/platform';
 import { drawShareCard } from './imageTools';
 import { kindLabel } from './labels';
@@ -36,11 +37,18 @@ function ShareBody({ c }: { c: Cheki }) {
   const [drawError, setDrawError] = useState(false);
   const [drawn, setDrawn] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
+  /** 描き終えた画像（いまの設定のもの）。保存・共有はこれを使う */
+  const result = useRef<HTMLCanvasElement | null>(null);
+  /** 描く順番の番号。古い設定の描画があとから終わっても使わない */
+  const drawSeq = useRef(0);
+  // ファイル名に日付などを入れない（隠した情報がファイル名から分からないように）
+  const filename = useMemo(() => shareFileName(), []);
 
   const members = c.memberIds.map((id) => idx.member(id)).filter((m) => !!m);
   const venue = idx.venue(c.venueId);
+  // 撮った日の活動名・所属（改名・移籍のあとでも、当時の名前で出す）
   const facts: ShareFacts = {
-    members: members.map((m) => ({ name: m.name, group: idx.group(m.groupId)?.name })),
+    members: members.map((m) => ({ name: nameOn(m, c.takenOn), group: idx.group(groupOn(m, c.takenOn, c.groupId ? [c.groupId] : []))?.name })),
     dateText: formatDateDot(c.takenOn),
     kindText: kindLabel(c.kind),
     eventName: c.eventName,
@@ -56,29 +64,34 @@ function ShareBody({ c }: { c: Cheki }) {
 
   useEffect(() => {
     if (!image || !canvas.current || !idx.ready) return;
-    let alive = true;
+    // 描くたびに見えない画用紙に描き、いちばん新しい描画のときだけ画面に写す
+    const seq = ++drawSeq.current;
+    const off = document.createElement('canvas');
     setDrawn(false);
-    drawShareCard(canvas.current, { image, edit: c.edit, layout, frameCaption: payload.frameCaption, lines: payload.lines }).then(
+    result.current = null;
+    drawShareCard(off, { image, edit: c.edit, layout, frameCaption: payload.frameCaption, lines: payload.lines }).then(
       () => {
-        if (!alive) return;
+        if (seq !== drawSeq.current || !canvas.current) return;
+        const view = canvas.current;
+        view.width = off.width;
+        view.height = off.height;
+        view.getContext('2d')?.drawImage(off, 0, 0);
+        result.current = off;
         setDrawError(false);
         setDrawn(true);
       },
-      () => alive && setDrawError(true),
+      () => seq === drawSeq.current && setDrawError(true),
     );
-    return () => {
-      alive = false;
-    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drawKey, idx.ready]);
 
-  const filename = `oshilog97-cheki-${c.takenOn}.png`;
-  const toBlob = () => new Promise<Blob | null>((res) => (canvas.current ? canvas.current.toBlob(res, 'image/png') : res(null)));
+  const toBlob = () => new Promise<Blob | null>((res) => (result.current ? result.current.toBlob(res, 'image/png') : res(null)));
   const ready = drawn && !drawError;
 
   const save = () => {
     try {
-      downloadDataUrl(canvas.current!.toDataURL('image/png'), filename);
+      if (!result.current) return;
+      downloadDataUrl(result.current.toDataURL('image/png'), filename);
       toast('画像を保存しました（ダウンロード）');
     } catch {
       toast('画像を保存できませんでした');

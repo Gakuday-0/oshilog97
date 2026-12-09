@@ -312,6 +312,10 @@
   gap: var(--sp-2);
   margin: var(--sp-4) var(--gutter) 0;
 }
+/* 推しの欄の中（最推しのすぐ下）：欄の余白にそろえる */
+.quickIn {
+  margin: var(--sp-3) 0 var(--sp-3);
+}
 .padX {
   padding-left: var(--gutter);
   padding-right: var(--gutter);

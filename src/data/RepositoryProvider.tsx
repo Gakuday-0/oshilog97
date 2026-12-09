@@ -78,10 +78,17 @@ export interface QueryState<T> {
 
 /**
  * リポジトリから読む。deps が変わったとき・関係する札の書き込みのあとに読み直す。
- * 前のデータは読み直しの間も残す（画面がちらつかないように）。
+ * - 同じ条件の読み直し（書き込みのあと・もう一度読む）：前のデータを残す（画面がちらつかないように）。
+ *   失敗したら data は前のまま、error に失敗を入れる（QueryView が上に知らせを出す）。
+ * - 条件（deps）が変わった読み込み：前のデータは捨てる（別の ID の古い中身を新しい画面に出さない）。
  * tags を付けると、その札の書き込みのときだけ読み直す（付けなければ、どの書き込みでも読み直す）。
+ * opts.keepPrevious：条件が変わっても前の中身を残す場合（「もっと見る」で件数だけ増えたときなど）。
+ *   true ならいつも残す（画面のほうで、中身がいまの条件のものか確かめる）。関数なら、前と今の deps を見て決める。
  */
-export function useQuery<T>(fn: (r: Repositories) => Promise<T>, deps: unknown[] = [], tags?: readonly QueryTag[]): QueryState<T> {
+export interface QueryOptions {
+  keepPrevious?: boolean | ((prev: unknown[], next: unknown[]) => boolean);
+}
+export function useQuery<T>(fn: (r: Repositories) => Promise<T>, deps: unknown[] = [], tags?: readonly QueryTag[], opts?: QueryOptions): QueryState<T> {
   const { repos, versions } = useCtx();
   const tagKey = tags?.join(',');
   const version = useSyncExternalStore(
@@ -94,9 +101,18 @@ export function useQuery<T>(fn: (r: Repositories) => Promise<T>, deps: unknown[]
   const [state, setState] = useState<Omit<QueryState<T>, 'reload'>>({ data: undefined, loading: true, error: undefined });
   const fnRef = useRef(fn);
   fnRef.current = fn;
+  const prevDeps = useRef<unknown[] | undefined>(undefined);
+  const keepRef = useRef(opts?.keepPrevious);
+  keepRef.current = opts?.keepPrevious;
   useEffect(() => {
     let alive = true;
-    setState((s) => ({ ...s, loading: true, error: undefined }));
+    const prev = prevDeps.current;
+    const keep = keepRef.current;
+    const same =
+      !!prev &&
+      ((prev.length === deps.length && prev.every((d, i) => Object.is(d, deps[i]))) || keep === true || (typeof keep === 'function' && keep(prev, deps)));
+    prevDeps.current = deps;
+    setState((s) => (same ? { ...s, loading: true, error: undefined } : { data: undefined, loading: true, error: undefined }));
     fnRef
       .current(repos)
       .then((data) => alive && setState({ data, loading: false, error: undefined }))

@@ -11,6 +11,7 @@ import { useOpenLink } from '../../app/LinkOpener';
 import { OshiControl } from '../shared/OshiControl';
 import { DetailGate, ym, type Detail } from './DetailGate';
 import { endReasonLabel, roleLabel } from './labels';
+import { memberChekiCounts } from '../../domain/aggregate';
 import s from './Directory.module.css';
 
 interface MemberDetail {
@@ -51,7 +52,7 @@ export function MemberDetailScreen() {
           member,
           chekis,
           records: allRecords.filter((x) => x.memberIds.includes(memberId)),
-          chekiFromRecords: allRecords.reduce((a, x) => a + (x.chekiByMember.find((c) => c.memberId === memberId)?.count ?? 0), 0),
+          chekiFromRecords: allRecords.reduce((a, x) => a + (memberChekiCounts(x).get(memberId) ?? 0), 0),
           mates: currentIds.map((groupId, i) => ({ groupId, members: (mateLists[i] ?? []).filter((x) => x.id !== memberId) })),
         },
       };

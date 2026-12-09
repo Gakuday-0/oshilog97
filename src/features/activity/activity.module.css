@@ -95,6 +95,7 @@
 }
 .rankValue {
   font-weight: 700;
+  white-space: nowrap;
 }
 .rankValue small {
   font-size: var(--fs-label);
@@ -503,4 +504,50 @@
   color: var(--c-text);
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+/* 参戦記録の入力：いっしょに写ったチェキの行 */
+.togetherRow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-2) 0;
+  border-bottom: 1px solid var(--c-line);
+}
+.togetherMembers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.togetherChip {
+  min-height: var(--tap);
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--c-rule);
+  border-radius: 999px;
+  background: var(--c-surface);
+  color: var(--c-text);
+  font: inherit;
+  font-size: var(--fs-meta);
+}
+.togetherChip[aria-pressed='true'] {
+  border-color: var(--c-accent);
+  background: var(--c-accent);
+  color: var(--c-on-accent);
+  font-weight: 700;
+}
+.togetherChip:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.togetherCount {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+.fieldError {
+  margin-top: var(--sp-2);
+  font-size: var(--fs-meta);
+  color: var(--c-danger);
 }

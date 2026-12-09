@@ -7,6 +7,9 @@ import { TABS, tabOfPath, type TabId } from './tabs';
  * ブラウザーの履歴はタブをまたいで1本につながるので、画面の「戻る」はこれを見て、
  * いまのタブの1つ前の画面（なければ来た画面・タブの最初の画面）へ戻す。
  * 別のタブに移って戻ってきたあとでも、「戻る」で別のタブに飛ばない。
+ * - ほかのタブの画面から開いた画面は、そのタブのスタックの上に積む（前からあった画面は消さない）。
+ *   その画面の「戻る」は来た場所（ほかのタブ）へ戻り、積んだ画面はスタックから外す。
+ * - 端末の戻るボタン（Android）はブラウザーの「戻る」と同じ（POP）。タブをまたいで戻ったときも、積んだ画面を外す。
  */
 interface Entry {
   path: string;
@@ -67,12 +70,22 @@ export function TabNavProvider({ children }: { children: ReactNode }) {
         while (i > 0 && stack[i - 1]!.input) stack.splice(--i, 1);
       }
     } else if (from && fromTab !== tab) {
-      // ほかのタブの画面から開いた（ホーム → メンバーなど）：来た場所を覚える
-      stacks.current[tab] = [{ path: here, origin: from, input: isInput }];
+      // ほかのタブの画面から開いた（ホーム → メンバーなど）：前からあった画面は残し、上に積んで来た場所を覚える
+      if (at >= 0) stack.splice(at, 1);
+      if (!stack.length) stack.push({ path: rootOf(tab) });
+      if (stack[stack.length - 1]!.path === here) stack.pop();
+      stack.push({ path: here, origin: from, input: isInput });
     } else if (at >= 0) {
       stack.splice(at + 1);
     } else {
       stack.push({ path: here, input: isInput });
+    }
+    // ほかのタブから開いた画面から、来た場所へ戻った（画面の「戻る」・端末の戻るボタン）：
+    // その画面を元のタブのスタックから外す（入力途中の確認で止められたときは、ここに来ないので外さない）
+    if (!tabSwitch.current && navType !== 'PUSH' && from && fromTab && fromTab !== tab) {
+      const fs = stacks.current[fromTab];
+      const top = fs?.[fs.length - 1];
+      if (top && top.path === from && top.origin === here) fs!.pop();
     }
     tabSwitch.current = false;
     // ルーターが作った履歴だけを覚える（ほかの履歴へ navigate(-1) で戻ると、入力途中の確認で止められない）
@@ -86,7 +99,9 @@ export function TabNavProvider({ children }: { children: ReactNode }) {
       const tab = tabOfPath(location.pathname);
       const stack = stacks.current[tab] ?? [];
       const at = stack.findIndex((e) => e.path === here);
-      const parent = at > 0 ? stack[at - 1]!.path : stack[Math.max(at, 0)]?.origin;
+      const me = at >= 0 ? stack[at] : undefined;
+      // ほかのタブから来た画面なら来た場所へ（積んだ画面は外す）。そうでなければ1つ前の画面
+      const parent = me?.origin ?? (at > 0 ? stack[at - 1]!.path : undefined);
       const target = parent ?? fallback ?? rootOf(tab);
       const idx = historyIdx();
       if (idx !== undefined && idx > 0 && byIdx.current.get(idx - 1) === target) navigate(-1);

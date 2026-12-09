@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createMockRepositories, LEGACY_KEY_V1, STORAGE_KEY, type KeyValueStorage } from '../../src/data/mock/mockRepositories';
 import { createMemoryImageStore, type ImageStore } from '../../src/data/mock/imageStore';
+import { StorageFullError, StorageReadOnlyError } from '../../src/data/errors';
 
 class MemoryStorage implements KeyValueStorage {
   map = new Map<string, string>();
@@ -108,7 +109,11 @@ describe('仮データのリポジトリ', () => {
     storage.setItem(STORAGE_KEY, raw);
     const r = make();
     expect((await r.user.getStorageStatus()).state).toBe('newer');
-    await r.activity.createExpense({ date: '2026-12-09', category: 'goods', title: 'x', amountYen: 1, memo: '' });
+    // 書き込みは成功したふりをせず、エラーを返す（画面に「保存しました」と出さない）
+    await expect(r.activity.createExpense({ date: '2026-12-09', category: 'goods', title: 'x', amountYen: 1, memo: '' })).rejects.toBeInstanceOf(StorageReadOnlyError);
+    await expect(r.cheki.create({ memberIds: [], takenOn: '2026-12-09', eventName: '', kind: 'solo', memo: '', tags: [] }, { full: 'data:image/png;base64,QQ' })).rejects.toBeInstanceOf(StorageReadOnlyError);
+    expect(await r.user.isWritable()).toBe(false);
+    expect(await images.keys()).toEqual([]);
     expect(storage.getItem(STORAGE_KEY)).toBe(raw);
   });
   it('古い版（v1）のデータを移す：画像は保管庫へ、1人を推した記録はその人の枚数に', async () => {
@@ -131,12 +136,12 @@ describe('仮データのリポジトリ', () => {
     const c = await r.cheki.get('c9');
     expect(c?.imageKey).toBe('img_c9');
     expect(await r.cheki.imageUrl('img_c9')).toBe('data:image/png;base64,AAAA');
-    expect((await r.activity.getRecord('a'))?.chekiByMember).toEqual([{ memberId: 'm101', count: 3 }]);
-    expect((await r.activity.getRecord('b'))?.chekiByMember).toEqual([]);
+    expect((await r.activity.getRecord('a'))?.chekiShots).toEqual([{ memberIds: ['m101'], count: 3 }]);
+    expect((await r.activity.getRecord('b'))?.chekiShots).toEqual([]);
     expect((await r.user.getSettings()).theme.base).toBe('dark');
     expect((await r.user.getSettings()).regionId).toBe('tokai');
     // 画像を保管庫に入れ終えたら v1 は消える。新しい保存データに画像は入らない
-    await new Promise((res) => setTimeout(res, 0));
+    await r.ready;
     expect(await images.get('img_c9')).toBe('data:image/png;base64,AAAA');
     expect(storage.getItem(LEGACY_KEY_V1)).toBeNull();
     expect(storage.getItem(STORAGE_KEY)).not.toContain('base64');
@@ -190,5 +195,129 @@ describe('仮データのリポジトリ', () => {
     const json = JSON.parse(await r.user.exportAll()) as { app: string; records: unknown[] };
     expect(json.app).toBe('oshilog97');
     expect(json.records.length).toBeGreaterThan(10);
+  });
+
+  /* ---------- ふつうでない場合 ---------- */
+  const v1Data = () => ({
+    schema: 1,
+    oshi: [],
+    chekis: [
+      { id: 'c1', image: 'data:image/png;base64,AAAA', memberIds: [], takenOn: '2026-01-01', eventName: '', kind: 'solo', memo: '', tags: [], createdAt: '' },
+      { id: 'c2', image: 'data:image/png;base64,BBBB', memberIds: [], takenOn: '2026-01-02', eventName: '', kind: 'solo', memo: '', tags: [], createdAt: '' },
+    ],
+    records: [],
+    expenses: [],
+    profile: { nickname: 'x', handle: '', bio: '', avatarColor: '#000' },
+    settings: { theme: { base: 'light', accent: 'red' }, textSize: 'standard', weekStart: 'sun', notifications: {}, defaultPrefectureId: 'all' },
+    account: { status: 'guest', createdAt: '' },
+    membership: { plan: 'free' },
+  });
+  it('移し替えの途中で閉じても、次に開いたとき続きから移し、画像が残る', async () => {
+    storage.setItem(LEGACY_KEY_V1, JSON.stringify(v1Data()));
+    // 1回目：画像の保管庫が書けない（途中で閉じたのと同じ）
+    const broken: ImageStore = { ...images, put: async () => Promise.reject(new Error('閉じた')) };
+    const r1 = createMockRepositories({ storage, images: broken });
+    await r1.ready;
+    expect(storage.getItem(LEGACY_KEY_V1)).toBeTruthy(); // v1 は残る
+    expect(JSON.parse(storage.getItem(STORAGE_KEY)!).pendingMigration.keys).toEqual(['img_c1', 'img_c2']);
+    // 2回目：ふつうに開く → 続きから移す
+    const r2 = make();
+    await r2.ready;
+    expect(await images.get('img_c1')).toBe('data:image/png;base64,AAAA');
+    expect(await images.get('img_c2')).toBe('data:image/png;base64,BBBB');
+    expect(storage.getItem(LEGACY_KEY_V1)).toBeNull();
+    expect(JSON.parse(storage.getItem(STORAGE_KEY)!).pendingMigration).toBeUndefined();
+    expect(await r2.cheki.imageUrl('img_c2')).toBe('data:image/png;base64,BBBB');
+  });
+  it('移し替えの途中で1枚だけ入っていた：残りだけ入れる', async () => {
+    storage.setItem(LEGACY_KEY_V1, JSON.stringify(v1Data()));
+    let n = 0;
+    const flaky: ImageStore = { ...images, put: async (k, v) => (n++ === 0 ? images.put(k, v) : Promise.reject(new Error('閉じた'))) };
+    await createMockRepositories({ storage, images: flaky }).ready;
+    expect(await images.keys()).toEqual(['img_c1']);
+    const r = make();
+    await r.ready;
+    expect((await images.keys()).sort()).toEqual(['img_c1', 'img_c2']);
+    expect(storage.getItem(LEGACY_KEY_V1)).toBeNull();
+  });
+  it('すべて消す・見本に戻すと、チェキの画像も保管庫から消える', async () => {
+    const r = make();
+    await r.cheki.create({ memberIds: [], takenOn: '2026-12-09', eventName: '', kind: 'solo', memo: '', tags: [] }, { full: 'data:image/png;base64,QQ', thumb: 'data:image/png;base64,TT' });
+    expect((await images.keys()).length).toBe(2);
+    await r.user.reset('empty');
+    expect(await images.keys()).toEqual([]);
+    expect(await r.cheki.list()).toEqual([]);
+    await r.cheki.create({ memberIds: [], takenOn: '2026-12-09', eventName: '', kind: 'solo', memo: '', tags: [] }, { full: 'data:image/png;base64,QQ' });
+    await r.user.reset('sample');
+    expect(await images.keys()).toEqual([]);
+  });
+  it('チェキの追加：小さい画像の保存に失敗したら、元の画像も消して記録を作らない', async () => {
+    const r = make();
+    const before = (await r.cheki.list()).length;
+    const failThumb: ImageStore = { ...images, put: async (k, v) => (k.startsWith('thumb_') ? Promise.reject(new Error('容量')) : images.put(k, v)) };
+    const r2 = createMockRepositories({ storage, images: failThumb });
+    await expect(r2.cheki.create({ memberIds: [], takenOn: '2026-12-09', eventName: '', kind: 'solo', memo: '', tags: [] }, { full: 'data:image/png;base64,QQ', thumb: 'data:image/png;base64,TT' })).rejects.toThrow();
+    expect(await images.keys()).toEqual([]);
+    expect((await r2.cheki.list()).length).toBe(before);
+  });
+  it('チェキの追加：記録の保存が容量で失敗したら、入れた画像を消す', async () => {
+    const r = make();
+    const full = new MemoryStorage();
+    full.map = new Map(storage.map);
+    full.setItem = () => {
+      const e = new Error('quota');
+      e.name = 'QuotaExceededError';
+      throw e;
+    };
+    const r2 = createMockRepositories({ storage: full, images });
+    await expect(r2.cheki.create({ memberIds: [], takenOn: '2026-12-09', eventName: '', kind: 'solo', memo: '', tags: [] }, { full: 'data:image/png;base64,QQ' })).rejects.toBeInstanceOf(StorageFullError);
+    expect(await images.keys()).toEqual([]);
+    expect(r).toBeTruthy();
+  });
+  it('開いたとき、どのチェキにも使われていない画像を片付ける', async () => {
+    const r = make();
+    const c = await r.cheki.create({ memberIds: [], takenOn: '2026-12-09', eventName: '', kind: 'solo', memo: '', tags: [] }, { full: 'data:image/png;base64,QQ' });
+    await images.put('img_orphan', 'data:image/png;base64,ZZ');
+    const r2 = make();
+    await r2.ready;
+    expect(await images.keys()).toEqual([c.imageKey]);
+  });
+  it('チェキを記録につなぐとき、選んだ分だけ記録のチェキ代を直す。外すと recordId が消える', async () => {
+    const r = make();
+    const rec = await r.activity.createRecord({ date: '2026-12-09', title: 'A', groupIds: [], memberIds: [], ticketYen: 0, chekiCount: 1, chekiShots: [], chekiYen: 1000, goodsYen: 0, transportYen: 0, otherYen: 0, memo: '' });
+    const c = await r.cheki.create({ memberIds: [], takenOn: '2026-12-09', eventName: '', kind: 'solo', memo: '', tags: [], priceYen: 1500, recordId: rec.id }, { full: 'data:image/png;base64,QQ' }, { adjustRecordYen: [{ recordId: rec.id, deltaYen: 1500 }] });
+    expect((await r.activity.getRecord(rec.id))?.chekiYen).toBe(2500);
+    await r.cheki.update(c.id, { recordId: undefined }, { adjustRecordYen: [{ recordId: rec.id, deltaYen: -1500 }] });
+    expect((await r.activity.getRecord(rec.id))?.chekiYen).toBe(1000);
+    expect((await r.cheki.get(c.id))?.recordId).toBeUndefined();
+  });
+  it('アルバムのページ分け・枚数・絞り込みの候補', async () => {
+    const r = make();
+    const all = await r.cheki.list();
+    const p1 = await r.cheki.list({ limit: 2 });
+    const p2 = await r.cheki.list({ limit: 2, offset: 2 });
+    expect(p1.map((c) => c.id)).toEqual(all.slice(0, 2).map((c) => c.id));
+    expect(p2.map((c) => c.id)).toEqual(all.slice(2, 4).map((c) => c.id));
+    expect(await r.cheki.count()).toBe(all.length);
+    const f = await r.cheki.facets();
+    expect(f.total).toBe(all.length);
+    expect(f.months.reduce((a, m) => a + m.count, 0)).toBe(all.length);
+    expect(f.noMember).toBe(all.filter((c) => !c.memberIds.length).length);
+  });
+  it('ニュースと特集は地方で絞れる（グループに関係しないものはどこでも出る）', async () => {
+    const r = make();
+    const all = await r.content.listNews();
+    const tokai = await r.content.listNews({ regionId: 'tokai' });
+    expect(tokai.length).toBeGreaterThan(0);
+    expect(tokai.length).toBeLessThanOrEqual(all.length);
+    const other = await r.content.listNews({ regionId: 'kanto' });
+    expect(other.every((n) => !n.groupIds.length && !n.memberIds.length)).toBe(true);
+    expect((await r.content.listFeatures({ regionId: 'tokai' })).length).toBeGreaterThan(0);
+  });
+  it('誕生日の月で引ける', async () => {
+    const r = make();
+    const ms = await r.directory.listMembers({ birthdayMonth: 4 });
+    expect(ms.length).toBeGreaterThan(0);
+    expect(ms.every((m) => m.birthday?.month === 4)).toBe(true);
   });
 });

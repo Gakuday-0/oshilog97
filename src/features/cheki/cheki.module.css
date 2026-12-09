@@ -35,13 +35,21 @@
 
 /* ---- アルバム ---- */
 /* 枚数のまとめ（1行。写真の場所を広く取る） */
+.summaryRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  margin: var(--sp-2) var(--gutter) 0;
+}
 .summaryLine {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   column-gap: var(--sp-3);
   row-gap: 2px;
-  margin: var(--sp-2) var(--gutter) 0;
+  margin: 0;
+  min-width: 0;
   font-size: var(--fs-meta);
   color: var(--c-text-2);
 }
@@ -771,4 +779,8 @@
   max-width: 300px;
   height: auto;
   box-shadow: 0 0 0 1px var(--c-line);
+}
+
+.moreWrap {
+  margin: var(--sp-4) var(--gutter) 0;
 }

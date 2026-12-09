@@ -47,6 +47,8 @@ export type MemberQuery = DirectoryQuery & {
   includeGraduated?: boolean;
   /** 誕生日が from から days 日以内の人だけ（ホームの誕生日。全員を読まないため） */
   birthdayWithin?: { from: string; days: number };
+  /** 誕生日がその月（1〜12）の人だけ（誕生日の一覧。月ごとに引く） */
+  birthdayMonth?: number;
 };
 
 /** ID で一度にまとめて引くときの入れ物 */
@@ -83,9 +85,12 @@ export interface DirectoryRepository {
 
 /** ニュース・特集。読み取りだけ */
 export interface ContentRepository {
-  listNews(opts?: { limit?: number; groupIds?: ID[]; memberIds?: ID[] }): Promise<NewsItem[]>;
+  /**
+   * regionId を付けると、その地方のグループ・メンバーのニュースと、グループに関係しないニュースだけ。
+   */
+  listNews(opts?: { limit?: number; groupIds?: ID[]; memberIds?: ID[]; regionId?: string }): Promise<NewsItem[]>;
   getNews(id: ID): Promise<NewsItem | undefined>;
-  listFeatures(): Promise<Feature[]>;
+  listFeatures(opts?: { regionId?: string }): Promise<Feature[]>;
   getFeature(id: ID): Promise<Feature | undefined>;
 }
 
@@ -119,18 +124,49 @@ export interface ChekiListQuery {
   tag?: string;
   /** 参戦記録につながっていないものだけ */
   unlinked?: boolean;
+  /** ページ分け（アルバムで全部を一度に読まないため） */
+  limit?: number;
+  offset?: number;
+}
+/** アルバムの数字と絞り込みの候補（一覧とは別に、数だけを引く） */
+export interface ChekiFacets {
+  total: number;
+  /** メンバーごとの枚数（多い順） */
+  members: { memberId: ID; count: number }[];
+  /** メンバーが入っていない枚数 */
+  noMember: number;
+  /** 撮った月ごとの枚数（新しい順。'YYYY-MM'） */
+  months: { month: string; count: number }[];
+  /** タグごとの枚数（多い順） */
+  tags: { tag: string; count: number }[];
+}
+/**
+ * チェキを保存するときに、参戦記録のチェキ代もあわせて直す（同じ書き込みの中で行う）。
+ * つなぐときに「記録のチェキ代に足す」、外すときに「記録のチェキ代から引く」を選んだ場合に使う。
+ */
+export interface ChekiSaveOptions {
+  adjustRecordYen?: { recordId: ID; deltaYen: number }[];
 }
 export interface ChekiRepository {
   list(opts?: ChekiListQuery): Promise<Cheki[]>;
+  /** 条件に当たる枚数（limit・offset は見ない） */
+  count(opts?: ChekiListQuery): Promise<number>;
+  /** アルバムの数字と絞り込みの候補 */
+  facets(): Promise<ChekiFacets>;
   get(id: ID): Promise<Cheki | undefined>;
-  create(input: NewCheki, image: ChekiImageInput): Promise<Cheki>;
-  update(id: ID, patch: Partial<NewCheki>): Promise<Cheki>;
+  /**
+   * 追加。画像を先に保管し、記録の保存に失敗したら入れた画像を消す（画像だけが残らないように）。
+   */
+  create(input: NewCheki, image: ChekiImageInput, opts?: ChekiSaveOptions): Promise<Cheki>;
+  update(id: ID, patch: Partial<NewCheki>, opts?: ChekiSaveOptions): Promise<Cheki>;
   remove(id: ID): Promise<void>;
   /**
    * 画像のキーから表示用の URL を引く（Supabase では署名つき URL になる）。
    * 見本の絵（'placeholder:'）は undefined を返すので、画面が絵を作る。
+   * expiresAt があれば、その時刻を過ぎた URL は使わず引き直す（保存もしない）。
    */
   imageUrl(key: string): Promise<string | undefined>;
+  imageUrlWithExpiry?(key: string): Promise<{ url: string; expiresAt?: number } | undefined>;
   /** 使われているタグ（多い順） */
   tags(): Promise<{ tag: string; count: number }[]>;
 }
@@ -177,8 +213,10 @@ export interface UserRepository {
   exportBackup(): Promise<string | undefined>;
   /** 知らせを閉じる（保管した元のデータは消さない） */
   dismissStorageIssue(): Promise<void>;
-  /** 仮データに戻す／空にする */
+  /** 仮データに戻す／空にする。チェキの画像（元の画像・小さい画像）も保管庫から消す */
   reset(mode: 'sample' | 'empty'): Promise<void>;
+  /** 書き込みができる状態か（新しい版のデータを読んだとき・保管に失敗したときは false） */
+  isWritable(): Promise<boolean>;
 }
 
 export interface Repositories {

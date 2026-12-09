@@ -21,11 +21,18 @@ export function recordTotalYen(r: AttendanceRecord): number {
 
 /*
  * チェキの枚数とお金の決まり（二重に数えないため）
- * - 撮った枚数：参戦記録の「チェキ枚数」がもと。記録につないだアルバムの画像がそれより多ければ、画像の数にする。
+ * 枚数は3つを分けて数える。
+ * - 撮った枚数（実物）：参戦記録の「撮影した枚数」がもと。記録につないだアルバムの画像がそれより多ければ、画像の数にする。
  *   記録につながっていないアルバムの画像は、1枚ずつ数える。
+ * - メンバーごとの延べ枚数：内訳（chekiShots）の各行を、写っているメンバーそれぞれに数える。
+ *   2人が写った1枚は、実物は1枚、2人それぞれの延べ枚数に1枚ずつ。なので延べの合計は実物より多くなることがある。
+ * - メンバー未設定：撮った枚数（実物）−内訳の合計（実物）。延べからは引かない。
  * - アルバム登録枚数：アルバムに画像を入れた数（撮った枚数とは別。全部を撮影して入れるとは限らない）。
- * - チェキ代：参戦記録の「チェキ代」がもと。記録につないだ画像の金額は記録に含まれるので足さない。
+ * お金
+ * - チェキ代：参戦記録の「チェキ代」がもと。記録につないだ画像の金額は記録に含まれるとみなして足さない。
+ *   つなぐとき・外すときに、記録のチェキ代に足す／引くかを利用者に選んでもらう（画面と窓口の adjustRecordYen）。
  *   記録につながっていない画像の金額だけ、支出（チェキ）として足す。
+ * - 参戦記録を消すと、つないでいたチェキは残り、つながりが外れる。その金額は支出（チェキ）として数えるようになる。
  * - 支出管理で手で入れた支出は、そのまま足す（同じ日の記録と重なりそうなときは画面で注意を出す）。
  */
 
@@ -39,9 +46,43 @@ export function recordChekiTaken(r: AttendanceRecord, linkedImages: number): num
   return Math.max(r.chekiCount, linkedImages);
 }
 
-/** 記録のメンバー別の枚数の合計（メンバー未設定の分は入らない） */
-export function assignedChekiCount(r: AttendanceRecord): number {
-  return r.chekiByMember.reduce((a, x) => a + x.count, 0);
+/** 内訳の合計（実物の枚数。メンバー未設定の分は入らない） */
+export function assignedChekiCount(r: Pick<AttendanceRecord, 'chekiShots'>): number {
+  return r.chekiShots.reduce((a, x) => a + (x.memberIds.length > 0 ? x.count : 0), 0);
+}
+/** 記録のメンバー未設定の枚数（撮った枚数 − 内訳の合計） */
+export function unassignedChekiCount(r: Pick<AttendanceRecord, 'chekiShots' | 'chekiCount'>, linkedImages = 0): number {
+  return Math.max(0, Math.max(r.chekiCount, linkedImages) - assignedChekiCount(r));
+}
+/** メンバーごとの延べ枚数（2人で写った1枚は、それぞれに1枚） */
+export function memberChekiCounts(r: Pick<AttendanceRecord, 'chekiShots'>): Map<ID, number> {
+  const m = new Map<ID, number>();
+  for (const s of r.chekiShots) for (const id of new Set(s.memberIds)) if (s.count > 0) m.set(id, (m.get(id) ?? 0) + s.count);
+  return m;
+}
+/** 内訳を整える（0枚の行・空の行を除き、同じ顔ぶれの行はまとめる） */
+export function normalizeShots(shots: { memberIds: ID[]; count: number }[]): { memberIds: ID[]; count: number }[] {
+  const byKey = new Map<string, { memberIds: ID[]; count: number }>();
+  for (const s of shots) {
+    const ids = [...new Set(s.memberIds)].sort();
+    const n = Math.max(0, Math.floor(s.count));
+    if (!ids.length || !n) continue;
+    const k = ids.join('+');
+    const cur = byKey.get(k);
+    if (cur) cur.count += n;
+    else byKey.set(k, { memberIds: ids, count: n });
+  }
+  return [...byKey.values()];
+}
+/**
+ * チェキを参戦記録につなぐ／外すときの、記録のチェキ代への影響。
+ * - つなぐ：記録のチェキ代にこのチェキの金額が入っていなければ、足すかを聞く（入っていなければ支出から消えてしまうため）
+ * - 外す：記録のチェキ代から引くかを聞く（引かなければ、チェキの金額と記録の両方で二重に数える）
+ */
+export function linkPriceChange(price: number | undefined, from: AttendanceRecord | undefined, to: AttendanceRecord | undefined): { link?: { record: AttendanceRecord; price: number }; unlink?: { record: AttendanceRecord; price: number } } | undefined {
+  const p = price ?? 0;
+  if (p <= 0 || from?.id === to?.id) return undefined;
+  return { ...(to ? { link: { record: to, price: p } } : {}), ...(from ? { unlink: { record: from, price: p } } : {}) };
 }
 
 /** 参戦記録を支出の行に分ける（支出管理の一覧と集計で使う） */
@@ -90,9 +131,9 @@ export interface PeriodSummary {
   byCategory: Record<ExpenseCategory, number>;
   /** グループごとの参戦回数（記録に複数グループがあればそれぞれ1回） */
   attendanceByGroup: { groupId: ID; count: number }[];
-  /** メンバーごとのチェキ枚数（記録のメンバー別の枚数と、記録につながっていない画像のメンバー） */
+  /** メンバーごとの延べ枚数（記録の内訳と、記録につながっていない画像のメンバー。2人で写った1枚はそれぞれに1枚） */
   chekiByMember: { memberId: ID; count: number }[];
-  /** メンバーが決まっていない枚数 */
+  /** メンバーが決まっていない枚数（実物） */
   chekiUnassigned: number;
 }
 
@@ -121,16 +162,16 @@ export function summarize(records: AttendanceRecord[], expenses: Expense[], from
   let unassigned = 0;
   for (const r of rs) {
     for (const id of r.groupIds) g.set(id, (g.get(id) ?? 0) + 1);
-    const taken = recordChekiTaken(r, linkedCount.get(r.id) ?? 0);
-    chekiCount += taken;
-    for (const x of r.chekiByMember) if (x.count > 0) m.set(x.memberId, (m.get(x.memberId) ?? 0) + x.count);
-    unassigned += Math.max(0, taken - assignedChekiCount(r));
+    const linked = linkedCount.get(r.id) ?? 0;
+    chekiCount += recordChekiTaken(r, linked);
+    for (const [id, n] of memberChekiCounts(r)) m.set(id, (m.get(id) ?? 0) + n);
+    unassigned += unassignedChekiCount(r, linked);
   }
   for (const c of cs) {
     if (linkedRecordId(c, allIds)) continue;
     chekiCount += 1;
     if (c.memberIds.length === 0) unassigned += 1;
-    for (const id of c.memberIds) m.set(id, (m.get(id) ?? 0) + 1);
+    for (const id of new Set(c.memberIds)) m.set(id, (m.get(id) ?? 0) + 1);
   }
   const sortDesc = <K extends string>(map: Map<ID, number>, key: K) =>
     [...map.entries()].sort((a, b) => b[1] - a[1]).map(([id, count]) => ({ [key]: id, count }) as { [P in K]: ID } & { count: number });

@@ -45,7 +45,7 @@ const latest = (dates: ISODate[]): ISODate | undefined => dates.reduce<ISODate |
 /** 本人に会った最後の日（推した記録・チェキを撮った記録・チェキ） */
 export function lastMetDate(memberId: ID, log: ActivityLog, today: ISODate): ISODate | undefined {
   const fromRecords = log.records
-    .filter((r) => r.date <= today && (r.memberIds.includes(memberId) || r.chekiByMember.some((c) => c.memberId === memberId && c.count > 0)))
+    .filter((r) => r.date <= today && (r.memberIds.includes(memberId) || r.chekiShots.some((c) => c.memberIds.includes(memberId) && c.count > 0)))
     .map((r) => r.date);
   const fromChekis = log.chekis.filter((c) => c.takenOn <= today && c.memberIds.includes(memberId)).map((c) => c.takenOn);
   return latest([...fromRecords, ...fromChekis]);

@@ -29,7 +29,7 @@ export function useActivityData() {
       for (const x of records) {
         x.groupIds.forEach((id) => groupIds.add(id));
         x.memberIds.forEach((id) => memberIds.add(id));
-        x.chekiByMember.forEach((e) => memberIds.add(e.memberId));
+        x.chekiShots.forEach((e) => e.memberIds.forEach((id) => memberIds.add(id)));
         if (x.venueId) venueIds.add(x.venueId);
       }
       for (const e of expenses) {

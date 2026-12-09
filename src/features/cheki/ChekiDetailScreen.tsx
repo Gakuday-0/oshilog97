@@ -30,6 +30,8 @@ import { filterCss } from './imageTools';
 import { kindLabel } from './labels';
 import { COUNT_LABEL, ChekiView } from './parts';
 import s from './cheki.module.css';
+import { userMessage } from '../../data/errors';
+import { groupOn, nameOn } from '../../domain/member';
 
 /** チェキの詳細 */
 export function ChekiDetailScreen() {
@@ -63,7 +65,10 @@ function DetailBody({ c, created, menu, onCloseMenu }: { c: Cheki; created: bool
 
   const members = c.memberIds.map((id) => idx.member(id)).filter((m) => !!m);
   const venue = idx.venue(c.venueId);
-  const names = members.map((m) => m.name).join('・') || 'メンバー未設定';
+  // 撮った日の活動名・所属（改名・移籍のあとでも当時の名前で出し、いまの名前を添える）
+  const thenName = (m: (typeof members)[number]) => nameOn(m, c.takenOn);
+  const thenGroup = (m: (typeof members)[number]) => idx.group(groupOn(m, c.takenOn, c.groupId ? [c.groupId] : []))?.name;
+  const names = members.map(thenName).join('・') || 'メンバー未設定';
   const e = c.edit;
 
   // 続けて追加：このチェキの日付・会場・メンバー・参戦記録・イベント名を引き継ぐ
@@ -81,8 +86,8 @@ function DetailBody({ c, created, menu, onCloseMenu }: { c: Cheki; created: bool
       setConfirm(false);
       toast('チェキを削除しました');
       navigate('/cheki', { replace: true });
-    } catch {
-      toast('削除できませんでした。もう一度お試しください。');
+    } catch (e) {
+      toast(userMessage(e, '削除できませんでした。もう一度お試しください。'));
     }
   };
 
@@ -142,8 +147,8 @@ function DetailBody({ c, created, menu, onCloseMenu }: { c: Cheki; created: bool
               <ListRow
                 key={m.id}
                 leading={<Monogram name={m.name} color={m.color.hex} size="sm" />}
-                title={m.name}
-                meta={idx.group(m.groupId)?.name}
+                title={thenName(m)}
+                meta={[thenGroup(m), thenName(m) !== m.name ? `いまは「${m.name}」` : ''].filter(Boolean).join('・')}
                 to={`/directory/members/${m.id}`}
               />
             ))}

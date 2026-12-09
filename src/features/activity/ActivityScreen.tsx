@@ -302,7 +302,7 @@ function SummaryView({ data, dir, today, params, setParam }: { data: ActivityDat
         )}
       </Section>
 
-      <Section major title="メンバー別のチェキ" label="BY MEMBER" note="参戦記録で分けた枚数と、アルバムのチェキ（記録につないでいないもの）から数えます。2人で撮った1枚は、それぞれに数えます。">
+      <Section major title="メンバー別のチェキ" label="BY MEMBER" note="参戦記録の内訳と、アルバムのチェキ（記録につないでいないもの）から数えます。2人で写った1枚は、それぞれに1枚ずつ数えるので、合計は撮影した枚数より多くなることがあります。">
         {hasMemberRows ? (
           <ol className={s.rankList}>
             {sum.chekiByMember.map((x, i) => {

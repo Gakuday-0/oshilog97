@@ -173,6 +173,8 @@ export function GroupPicker({
     },
     [open, nq],
     ['directory'],
+    // 打ちかけの間は、前の言葉の結果を出したまま次を探す（ちらつかないように）
+    { keepPrevious: (p, n) => p[0] === n[0] },
   );
 
   const sections: PickSection[] = nq
@@ -254,6 +256,8 @@ export function VenuePicker({ open, onClose, value, onPick }: { open: boolean; o
     },
     [open, nq],
     ['directory'],
+    // 打ちかけの間は、前の言葉の結果を出したまま次を探す（ちらつかないように）
+    { keepPrevious: (p, n) => p[0] === n[0] },
   );
 
   const sections: PickSection[] = nq

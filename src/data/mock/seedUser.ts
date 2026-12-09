@@ -1,5 +1,5 @@
 /** ユーザーの記録の見本（推し登録・参戦記録・支出・チェキ・プロフィール・設定） */
-import type { AttendanceRecord, Cheki, ChekiKind, Expense, OshiEntry, UserProfile } from '../../domain/types';
+import type { ChekiShot, AttendanceRecord, Cheki, ChekiKind, Expense, OshiEntry, UserProfile } from '../../domain/types';
 
 const T = '2026-12-01T00:00:00+09:00';
 
@@ -37,16 +37,18 @@ const ROWS: R[] = [
 ];
 
 /** 2人以上を推した日のメンバー別の枚数（それ以外は推したメンバー1人に全部） */
-const SPLIT: Record<string, { memberId: string; count: number }[]> = {
+/** チェキの内訳の見本。r19 は「そら2枚・るか1枚・2人で写った1枚」＋メンバー未設定1枚（合計5枚） */
+const SHOTS: Record<string, ChekiShot[]> = {
   r19: [
-    { memberId: 'm101', count: 3 },
-    { memberId: 'm203', count: 2 },
+    { memberIds: ['m101'], count: 2 },
+    { memberIds: ['m203'], count: 1 },
+    { memberIds: ['m101', 'm203'], count: 1 },
   ],
 };
 
 export const SAMPLE_RECORDS: AttendanceRecord[] = ROWS.map(([id, date, title, venueId, groupIds, memberIds, ticketYen, chekiCount, chekiYen, goodsYen, transportYen, drink, memo]) => ({
   id, date, title, venueId, groupIds, memberIds, ticketYen, chekiCount, chekiYen, goodsYen, transportYen,
-  chekiByMember: SPLIT[id] ?? (memberIds.length === 1 && chekiCount > 0 ? [{ memberId: memberIds[0]!, count: chekiCount }] : []),
+  chekiShots: SHOTS[id] ?? (memberIds.length === 1 && chekiCount > 0 ? [{ memberIds: [memberIds[0]!], count: chekiCount }] : []),
   otherYen: drink,
   memo: memo ? `${memo}（ドリンク代 ¥${drink} は「その他」）` : `ドリンク代 ¥${drink} は「その他」`,
   createdAt: `${date}T23:00:00+09:00`,

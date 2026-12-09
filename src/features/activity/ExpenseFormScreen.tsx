@@ -165,6 +165,7 @@ function ExpenseForm({ expenseId, title, initial, onReset }: { expenseId?: strin
   return (
     <Screen title={title} back noTabBar>
       <FormBody onSubmit={submit}>
+        {draft.saveFailed && <Notice kind="info" title="入力の続きを端末に覚えられません">端末の空きが足りません。このまま保存すれば記録は残ります。</Notice>}
         {draft.restored && dirty && (
           <Notice kind="info" title="入力の途中から表示しています">
             前に入れかけた内容を残していました。

@@ -35,7 +35,9 @@ export function MemberPicker({ value, onChange, suggestedIds = [], suggestedTitl
   const oshi = useQuery((r) => (open ? r.oshi.list() : Promise.resolve(undefined)), [open], ['oshi']);
   const recent = useQuery((r) => (open ? r.cheki.list() : Promise.resolve(undefined)), [open], ['cheki']);
   // 1件多く引いて「もっと見る」があるかを知る
-  const found = useQuery((r) => (open && dq ? r.directory.listMembers({ q: dq, includeGraduated: true, limit: limit + 1 }) : Promise.resolve(undefined)), [open, dq, limit], ['directory']);
+  const found = useQuery((r) => (open && dq ? r.directory.listMembers({ q: dq, includeGraduated: true, limit: limit + 1 }) : Promise.resolve(undefined)), [open, dq, limit], ['directory'], {
+    keepPrevious: (p, n) => p[0] === n[0] && p[1] === n[1],
+  });
   const prime = idx.prime;
   useEffect(() => {
     if (found.data?.length) prime({ members: found.data });

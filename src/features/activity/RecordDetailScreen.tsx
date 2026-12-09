@@ -23,7 +23,7 @@ import { useDirectoryIndex, type DirectoryIndex } from '../../hooks/useDirectory
 import { useChekiImage } from '../../hooks/useChekiImage';
 import { formatDateDot } from '../../domain/date';
 import { yen } from '../../domain/format';
-import { assignedChekiCount, recordChekiTaken, recordTotalYen } from '../../domain/aggregate';
+import { memberChekiCounts, recordChekiTaken, recordTotalYen, unassignedChekiCount } from '../../domain/aggregate';
 import type { Cheki } from '../../domain/types';
 import s from './activity.module.css';
 
@@ -43,7 +43,7 @@ export function RecordDetailScreen() {
           dir.prime(
             await r.directory.getMany({
               groupIds: record.groupIds,
-              memberIds: [...record.memberIds, ...record.chekiByMember.map((e) => e.memberId), ...chekis.flatMap((c) => c.memberIds)],
+              memberIds: [...record.memberIds, ...record.chekiShots.flatMap((e) => e.memberIds), ...chekis.flatMap((c) => c.memberIds)],
               venueIds: record.venueId ? [record.venueId] : [],
             }),
           );
@@ -78,8 +78,10 @@ export function RecordDetailScreen() {
   const members = record.memberIds.map((id) => dir.member(id)).filter((m) => !!m);
   const groups = record.groupIds.map((id) => dir.group(id)).filter((g) => !!g);
   const taken = recordChekiTaken(record, chekis.length);
-  const unassigned = Math.max(0, taken - assignedChekiCount(record));
-  const byMember = record.chekiByMember.filter((e) => e.count > 0);
+  const unassigned = unassignedChekiCount(record, chekis.length);
+  // メンバーごとの延べ枚数（2人で写った1枚は、それぞれに1枚）と、複数人で写ったものの行
+  const byMember = [...memberChekiCounts(record)].map(([memberId, count]) => ({ memberId, count }));
+  const together = record.chekiShots.filter((x) => x.memberIds.length >= 2 && x.count > 0);
 
   return (
     <Screen title="参戦記録" back actions={<HeaderButton icon="edit" label="編集する" to={`/activity/records/${record.id}/edit`} />}>
@@ -156,7 +158,7 @@ export function RecordDetailScreen() {
         major
         title="この日のチェキ"
         label="CHEKI"
-        note="撮影した枚数は、記録に入れた枚数とアルバムでつないだ枚数の多いほう。チェキ代は「内訳」の金額だけを数え、アルバムの金額は足しません。"
+        note="撮影した枚数は、記録に入れた枚数とアルバムでつないだ枚数の多いほう。メンバーごとの枚数は、2人で写った1枚をそれぞれに数えます（合計は撮影した枚数より多くなることがあります）。チェキ代は「内訳」の金額だけを数えます。"
         more={chekis.length ? { to: '/cheki', text: 'チェキのアルバム' } : undefined}
       >
         {taken > 0 && (
@@ -176,6 +178,17 @@ export function RecordDetailScreen() {
                 </li>
               );
             })}
+            {together.map((x) => (
+              <li key={x.memberIds.join('+')} className={s.countRow}>
+                <span className={s.countName}>
+                  <span>{x.memberIds.map((id) => dir.member(id)?.name.trim().split(/\s+/).pop() ?? 'メンバー').join('＋')}（いっしょに）</span>
+                </span>
+                <span className={`${s.rankValue} num`}>
+                  {x.count}
+                  <small>枚</small>
+                </span>
+              </li>
+            ))}
             {unassigned > 0 && (
               <li className={s.countRow}>
                 <span className={s.countName}>
@@ -199,8 +212,8 @@ export function RecordDetailScreen() {
           <p className={s.empty}>アルバムに登録したチェキはありません。</p>
         )}
         <div className={s.chekiAdd}>
-          <LinkButton to="/cheki/new" variant="secondary" icon="plus">
-            チェキをアルバムに追加
+          <LinkButton to={`/cheki/new?recordId=${record.id}`} variant="secondary" icon="plus">
+            この日のチェキをアルバムに追加
           </LinkButton>
         </div>
       </Section>

@@ -31,6 +31,7 @@ import { yen } from '../../domain/format';
 import { isCurrentMemberOf } from '../../domain/member';
 import type { ID, ISODate, Member } from '../../domain/types';
 import { GroupPicker, OTHER_VENUE, VenuePicker } from './pickers';
+import { addTogether, finalShots, removeTogether, setSolo, setTogetherCount, shotsTotal, soloCount, toggleTogetherMember, togetherRows, withMembers, withTotal } from './shots';
 import s from './activity.module.css';
 
 function emptyRecord(date: string): NewRecord {
@@ -43,7 +44,7 @@ function emptyRecord(date: string): NewRecord {
     memberIds: [],
     ticketYen: 0,
     chekiCount: 0,
-    chekiByMember: [],
+    chekiShots: [],
     chekiYen: 0,
     goodsYen: 0,
     transportYen: 0,
@@ -84,21 +85,6 @@ export function RecordFormScreen() {
   return <RecordForm key={`${recordId ?? 'new'}:${gen}`} recordId={recordId} title={title} initial={initial} onReset={() => setGen((n) => n + 1)} />;
 }
 
-/* ---------- チェキの枚数の決まり ---------- */
-const countOf = (x: NewRecord, id: ID) => x.chekiByMember.find((e) => e.memberId === id)?.count ?? 0;
-/** 保存する形：1人だけならその人に全部。2人以上なら入れた枚数（0枚は入れない） */
-function finalChekiByMember(x: NewRecord): NewRecord['chekiByMember'] {
-  if (x.memberIds.length === 1) return x.chekiCount > 0 ? [{ memberId: x.memberIds[0]!, count: x.chekiCount }] : [];
-  return x.memberIds.map((id) => ({ memberId: id, count: countOf(x, id) })).filter((e) => e.count > 0);
-}
-/** 推したメンバーを変えたとき：1人ならその人に全部。1人→2人のときは、前の1人に今の枚数を残す */
-function withMembers(x: NewRecord, ids: ID[]): NewRecord {
-  let by = x.chekiByMember.filter((e) => ids.includes(e.memberId));
-  if (ids.length === 1) by = x.chekiCount > 0 ? [{ memberId: ids[0]!, count: x.chekiCount }] : [];
-  else if (x.memberIds.length === 1 && ids.length > 1 && ids.includes(x.memberIds[0]!) && x.chekiCount > 0)
-    by = [{ memberId: x.memberIds[0]!, count: x.chekiCount }];
-  return { ...x, memberIds: ids, chekiByMember: by };
-}
 /** その日にそのグループにいたか（過去の記録で、そのあと卒業した人も選べるように） */
 function inGroupOn(m: Member, groupId: ID, date: ISODate): boolean {
   return m.affiliations.some((a) => a.groupId === groupId && (!a.from || a.from <= date) && (!a.to || date <= a.to));
@@ -122,7 +108,7 @@ function RecordForm({ recordId, title, initial, onReset }: { recordId?: string; 
     if (!dirty) clearDraft();
   }, [dirty, clearDraft]);
 
-  const [errors, setErrors] = useState<{ date?: string; title?: string }>({});
+  const [errors, setErrors] = useState<{ date?: string; title?: string; cheki?: string }>({});
   const [tried, setTried] = useState(false);
   const [groupOpen, setGroupOpen] = useState(false);
   const [venueOpen, setVenueOpen] = useState(false);
@@ -180,17 +166,11 @@ function RecordForm({ recordId, title, initial, onReset }: { recordId?: string; 
     });
 
   /* ---- チェキ ---- */
-  const setTotal = (n: number) => setV((x) => withMembers({ ...x, chekiCount: n }, x.memberIds));
-  const setMemberCount = (id: ID, n: number) =>
-    setV((x) => {
-      const by = x.memberIds.map((mid) => ({ memberId: mid, count: mid === id ? n : countOf(x, mid) })).filter((e) => e.count > 0);
-      const sum = by.reduce((a, e) => a + e.count, 0);
-      // メンバーごとの合計が撮影した枚数を超えたら、撮影した枚数も増やす
-      return { ...x, chekiByMember: by, chekiCount: Math.max(x.chekiCount, sum) };
-    });
+  const setTotal = (n: number) => setV((x) => withTotal(x, n));
   const multiMembers = v.memberIds.length >= 2;
-  const assigned = v.memberIds.length === 1 ? v.chekiCount : v.memberIds.reduce((a, id) => a + countOf(v, id), 0);
+  const assigned = v.memberIds.length === 1 ? v.chekiCount : shotsTotal(v.chekiShots);
   const unassigned = Math.max(0, v.chekiCount - assigned);
+  const together = togetherRows(v.chekiShots);
   const memberName = (id: ID) => dir.member(id)?.name ?? 'メンバー';
 
   /* ---- 会場 ---- */
@@ -207,6 +187,8 @@ function RecordForm({ recordId, title, initial, onReset }: { recordId?: string; 
     const e: typeof errors = {};
     if (!/^\d{4}-\d{2}-\d{2}$/.test(x.date)) e.date = '日付を入れてください';
     if (!x.title.trim()) e.title = 'イベント名を入れてください';
+    const sum = shotsTotal(finalShots(x));
+    if (sum > x.chekiCount) e.cheki = `撮影した枚数を、内訳の合計（${sum}枚）以上にしてください`;
     return e;
   };
   useEffect(() => {
@@ -223,7 +205,7 @@ function RecordForm({ recordId, title, initial, onReset }: { recordId?: string; 
       ...v,
       title: v.title.trim(),
       venueName: v.venueId ? undefined : v.venueName?.trim() || undefined,
-      chekiByMember: finalChekiByMember(v),
+      chekiShots: finalShots(v),
     };
     try {
       const saved = await save.run(input);
@@ -244,6 +226,7 @@ function RecordForm({ recordId, title, initial, onReset }: { recordId?: string; 
   return (
     <Screen title={title} back noTabBar>
       <FormBody onSubmit={submit}>
+        {draft.saveFailed && <Notice kind="info" title="入力の続きを端末に覚えられません">端末の空きが足りません。このまま保存すれば記録は残ります。</Notice>}
         {draft.restored && dirty && (
           <Notice kind="info" title="入力の途中から表示しています">
             前に入れかけた内容を残していました。
@@ -355,8 +338,8 @@ function RecordForm({ recordId, title, initial, onReset }: { recordId?: string; 
             }
           />
           {multiMembers && (
-            <div role="group" aria-label="メンバーごとの枚数">
-              <p className={s.subLabel}>メンバーごとの枚数</p>
+            <div role="group" aria-label="チェキの内訳">
+              <p className={s.subLabel}>1人で写った枚数</p>
               <ul className={s.perList}>
                 {v.memberIds.map((id) => {
                   const m = dir.member(id);
@@ -366,10 +349,47 @@ function RecordForm({ recordId, title, initial, onReset }: { recordId?: string; 
                         {m && <Swatch color={m.color.hex} />}
                         <span>{m?.name ?? 'メンバー'}</span>
                       </span>
-                      <Stepper compact label={`${m?.name ?? 'メンバー'}と撮った枚数`} value={countOf(v, id)} onValue={(n) => setMemberCount(id, n)} unit="枚" />
+                      <Stepper compact label={`${m?.name ?? 'メンバー'}が1人で写った枚数`} value={soloCount(v.chekiShots, id)} onValue={(n) => setV((x) => setSolo(x, id, n))} unit="枚" />
                     </li>
                   );
                 })}
+              </ul>
+              <p className={s.subLabel}>いっしょに写った枚数</p>
+              {together.length ? (
+                <ul className={s.perList}>
+                  {together.map((row, k) => (
+                    <li key={row.i} className={s.togetherRow}>
+                      <div className={s.togetherMembers} role="group" aria-label={`いっしょに写ったメンバー（${k + 1}つめ）`}>
+                        {v.memberIds.map((id) => {
+                          const on = row.memberIds.includes(id);
+                          return (
+                            <button
+                              key={id}
+                              type="button"
+                              className={s.togetherChip}
+                              aria-pressed={on}
+                              disabled={on && row.memberIds.length <= 2}
+                              onClick={() => setV((x) => toggleTogetherMember(x, row.i, id))}
+                            >
+                              {memberName(id)}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className={s.togetherCount}>
+                        <Stepper compact label={`${row.memberIds.map(memberName).join('と')}がいっしょに写った枚数`} value={row.count} min={1} onValue={(n) => setV((x) => setTogetherCount(x, row.i, n))} unit="枚" />
+                        <Button variant="text" size="sm" icon="close" aria-label={`${row.memberIds.map(memberName).join('と')}がいっしょに写った行を消す`} onClick={() => setV((x) => removeTogether(x, row.i))}>
+                          消す
+                        </Button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              <Button variant="secondary" size="sm" icon="plus" onClick={() => setV(addTogether)}>
+                いっしょに写ったチェキを足す
+              </Button>
+              <ul className={s.perList}>
                 {unassigned > 0 && (
                   <li className={s.perRow}>
                     <span className={s.perName}>
@@ -383,12 +403,15 @@ function RecordForm({ recordId, title, initial, onReset }: { recordId?: string; 
                 )}
               </ul>
               <p className={s.perSum} aria-live="polite">
-                メンバーごとの合計 <b className="num">{assigned}</b>枚／撮影した枚数 <b className="num">{v.chekiCount}</b>枚
+                内訳の合計 <b className="num">{assigned}</b>枚／撮影した枚数 <b className="num">{v.chekiCount}</b>枚
               </p>
-              {assigned > v.chekiCount && (
-                <p className={s.memberHint}>メンバーごとの合計のほうが多くなっています。2人で撮ったチェキをそれぞれに数えた場合は、このまま保存できます。</p>
-              )}
+              <p className={s.memberHint}>2人で写った1枚は、実物は1枚として数え、メンバーごとの枚数ではそれぞれに1枚ずつ入ります。</p>
             </div>
+          )}
+          {errors.cheki && (
+            <p className={s.fieldError} role="alert">
+              {errors.cheki}
+            </p>
           )}
         </FormGroup>
 

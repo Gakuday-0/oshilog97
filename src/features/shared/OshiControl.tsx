@@ -5,6 +5,7 @@ import type { OshiEntry, OshiLevel, OshiTargetType } from '../../domain/types';
 import { useDirectoryIndex } from '../../hooks/useDirectoryIndex';
 import { useSettings } from '../../app/SettingsProvider';
 import s from './OshiControl.module.css';
+import { userMessage } from '../../data/errors';
 
 /** 推しの段階。最推しは「メンバー1人」と「グループ1組」まで */
 export const OSHI_LEVELS: { id: OshiLevel; label: string; desc: string }[] = [
@@ -88,8 +89,8 @@ function OshiSheetBody({ targetType, targetId, name, entry, onDone }: { targetTy
   const apply = async (level: OshiLevel) => {
     try {
       await upsert.run(level);
-    } catch {
-      toast('登録できませんでした。もう一度お試しください');
+    } catch (e) {
+      toast(userMessage(e, '登録できませんでした。もう一度お試しください'));
       return;
     }
     onDone();
@@ -169,8 +170,8 @@ function OshiSheetBody({ targetType, targetId, name, entry, onDone }: { targetTy
             onClick={async () => {
               try {
                 await remove.run(entry.id);
-              } catch {
-                toast('登録を外せませんでした。もう一度お試しください');
+              } catch (e) {
+                toast(userMessage(e, '登録を外せませんでした。もう一度お試しください'));
                 return;
               }
               onDone();

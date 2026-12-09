@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ChipGroup, EmptyState, List, ListRow, QueryView, Screen } from '../../components';
 import { useQuery } from '../../data/RepositoryProvider';
+import { useRegion } from '../../app/region';
 import { formatDateDot } from '../../domain/date';
 import type { NewsCategory } from '../../domain/types';
 import s from './Article.module.css';
@@ -9,7 +10,8 @@ const CATS: (NewsCategory | 'all')[] = ['all', 'イベント', 'リリース', '
 
 export function NewsListScreen() {
   const [cat, setCat] = useState<NewsCategory | 'all'>('all');
-  const q = useQuery((r) => r.content.listNews(), [], ['content']);
+  const { region } = useRegion();
+  const q = useQuery((r) => r.content.listNews({ regionId: region.id }), [region.id], ['content']);
   return (
     <Screen title="ニュース" back toolbar={<ChipGroup label="ニュースの分類" value={cat} onChange={setCat} options={CATS.map((c) => ({ value: c, label: c === 'all' ? 'すべて' : c }))} />}>
       <div className={s.pad}>

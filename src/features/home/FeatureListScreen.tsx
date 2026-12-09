@@ -1,6 +1,7 @@
 import { Link } from 'react-router';
 import { EmptyState, QueryView, Screen } from '../../components';
 import { useQuery } from '../../data/RepositoryProvider';
+import { useRegion } from '../../app/region';
 import { formatDateDot } from '../../domain/date';
 import { useTheme } from '../../design/ThemeProvider';
 import { coverArt } from '../../lib/placeholderArt';
@@ -8,7 +9,8 @@ import s from './Article.module.css';
 
 export function FeatureListScreen() {
   const theme = useTheme();
-  const q = useQuery((r) => r.content.listFeatures(), [], ['content']);
+  const { region } = useRegion();
+  const q = useQuery((r) => r.content.listFeatures({ regionId: region.id }), [region.id], ['content']);
   return (
     <Screen title="特集" back>
       <QueryView state={q} what="特集" isEmpty={(list) => list.length === 0} empty={<EmptyState title="特集はまだありません" />}>

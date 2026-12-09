@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { useNavigate } from 'react-router';
-import { Button, ChipGroup, EmptyState, LinkButton, Notice, Screen, SubmitBar } from '../../components';
+import { Button, ChipGroup, EmptyState, LinkButton, Loading, Notice, Screen, SubmitBar } from '../../components';
 import type { ChekiEdit } from '../../domain/types';
-import { DEFAULT_EDIT, getDraft, setDraft } from './draftStore';
+import { DEFAULT_EDIT, setDraft, useChekiDraft } from './draftStore';
 import { useAddFlowGuard, useLeaveFinishedFlow } from './flowGuard';
 import { bakeEdit, cropBox, filterCss, loadForCanvas, panOffset, pannable, renderEdited, supportsCanvasFilter, type Loaded } from './imageTools';
 import { Pad, Steps } from './parts';
@@ -17,10 +17,15 @@ const CROPS: { value: ChekiEdit['crop']; label: string }[] = [
 /** 画像の編集：切り抜き（形と位置）・回転・明るさ・コントラスト */
 export function ChekiEditScreen() {
   const navigate = useNavigate();
-  const draft = useMemo(() => getDraft(), []);
-  const guard = useAddFlowGuard(!!draft);
-  useLeaveFinishedFlow(!!draft);
+  const { draft, loading } = useChekiDraft();
+  const guard = useAddFlowGuard(!!draft || loading);
+  useLeaveFinishedFlow(!!draft || loading);
   const [edit, setEdit] = useState<ChekiEdit>(draft?.edit ?? DEFAULT_EDIT);
+  // 開き直したあと：下書きを読み終えたら、その編集の値にする
+  const loadedEdit = draft?.edit;
+  useEffect(() => {
+    if (loadedEdit) setEdit(loadedEdit);
+  }, [loadedEdit]);
   const [src, setSrc] = useState<Loaded | null>(null);
   const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -46,6 +51,13 @@ export function ChekiEditScreen() {
     return () => cancelAnimationFrame(id);
   }, [src, edit, canFilter]);
 
+  if (loading) {
+    return (
+      <Screen title="画像の編集" back noTabBar>
+        <Loading />
+      </Screen>
+    );
+  }
   if (!draft) {
     return (
       <Screen title="画像の編集" back noTabBar>

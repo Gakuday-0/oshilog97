@@ -49,6 +49,15 @@ export interface SharePayload {
 
 export const SHARE_HASHTAG = '#推しLOG97';
 
+/**
+ * 共有する画像のファイル名。日付・メンバー名などは入れない（隠した情報がファイル名から分からないように）。
+ * 毎回ちがう短い文字にする。
+ */
+export function shareFileName(rand: () => number = Math.random): string {
+  const id = Array.from({ length: 8 }, () => 'abcdefghijkmnpqrstuvwxyz23456789'[Math.floor(rand() * 32)]).join('');
+  return `oshilog97-${id}.png`;
+}
+
 /** 実際に使う公開設定（「画像だけ」なら何も出さない） */
 export function effectiveVisibility(layout: ShareLayout, vis: ShareVisibility): ShareVisibility {
   return layout === 'photo' ? SHARE_NONE : vis;

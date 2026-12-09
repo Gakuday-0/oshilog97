@@ -6,7 +6,7 @@ import { memberGroupIds } from '../../domain/member';
 import type { AppSettings, Group, ID, ISODate, Member, OshiEntry, OshiLevel } from '../../domain/types';
 
 export const APP_VERSION = '0.1.0';
-export const APP_STAGE = 'プロトタイプ';
+export const APP_STAGE = '試作版';
 
 /** 「推し活歴 3年6か月」 */
 export function otakuHistory(since: ISODate | undefined, today: ISODate): string | undefined {

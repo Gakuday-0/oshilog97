@@ -29,10 +29,11 @@ export function HomeScreen() {
 
   const content = useQuery(
     async (r) => {
-      const [news, features] = await Promise.all([r.content.listNews({ limit: NEWS_ON_HOME + 3 }), r.content.listFeatures()]);
+      // その地方のニュース・特集だけ（グループに関係しないお知らせはどの地方にも出る）
+      const [news, features] = await Promise.all([r.content.listNews({ limit: NEWS_ON_HOME + 3, regionId: region.id }), r.content.listFeatures({ regionId: region.id })]);
       return { news, features };
     },
-    [],
+    [region.id],
     ['content'],
   );
   const oshiQ = useQuery(
@@ -89,6 +90,18 @@ export function HomeScreen() {
   // 誕生日の欄の印（最推し・推し・気になる）
   const oshiLevelOf = new Map((oshiQ.data?.targets.oshi ?? []).filter((o) => o.targetType === 'member').map((o) => [o.targetId, o.level]));
 
+  // 記録をつける入口（推しがいれば最推しのすぐ下に置き、ほかの推しが多くても押し出されないように）
+  const quickActions = (
+    <div className={`${s.quick} ${noOshi ? '' : s.quickIn}`} role="group" aria-label="記録をつける">
+      <LinkButton to="/activity/records/new" variant="secondary" icon="plus" block>
+        参戦記録
+      </LinkButton>
+      <LinkButton to="/cheki/new" variant="secondary" icon="plus" block>
+        チェキ
+      </LinkButton>
+    </div>
+  );
+
   const oshiSection = (
     <Section title="あなたの推し" major label="MY OSHI" more={{ to: '/mypage/oshi', text: '推し一覧' }} id="oshi">
       <QueryView state={oshiQ} what="推し">
@@ -100,6 +113,7 @@ export function HomeScreen() {
               {featured.map((v) => (
                 <OshiPick key={v.entryId} v={v} />
               ))}
+              {quickActions}
               {(others.length > 0 || oshiNews.length > 0) && (
                 <List label="そのほかの推しと、推しのニュース">
                   {others.map((v) => (
@@ -135,17 +149,6 @@ export function HomeScreen() {
     </Section>
   );
 
-  const quickActions = (
-    <div className={s.quick} role="group" aria-label="記録をつける">
-      <LinkButton to="/activity/records/new" variant="secondary" icon="plus" block>
-        参戦記録
-      </LinkButton>
-      <LinkButton to="/cheki/new" variant="secondary" icon="plus" block>
-        チェキ
-      </LinkButton>
-    </div>
-  );
-
   const newsSection = (
     <Section title="ニュース" major label="NEWS" more={{ to: '/news', text: 'ニュース一覧' }} id="news">
       <QueryView state={content} what="ニュース">
@@ -165,7 +168,6 @@ export function HomeScreen() {
       ) : (
         <>
           {oshiSection}
-          {quickActions}
           {newsSection}
         </>
       )}

@@ -196,6 +196,12 @@ export interface Cheki {
   createdAt: ISODateTime;
 }
 
+/** チェキの内訳の1行（同じ顔ぶれで撮った実物の枚数） */
+export interface ChekiShot {
+  memberIds: ID[];
+  count: number;
+}
+
 /** 参戦記録（1回のライブ・イベントに行った記録） */
 export interface AttendanceRecord {
   id: ID;
@@ -208,13 +214,14 @@ export interface AttendanceRecord {
   /** その日に特に推したメンバー */
   memberIds: ID[];
   ticketYen: number;
-  /** 撮ったチェキの枚数（合計） */
+  /** 撮ったチェキの枚数（実物の枚数の合計。内訳とは別に入れる） */
   chekiCount: number;
   /**
-   * メンバーごとの枚数。合計が chekiCount より少ない分は「メンバー未設定」として数える。
-   * 2人で撮った1枚は、それぞれに1枚ずつ数えてよい（その場合は合計より多くなることがある）。
+   * チェキの内訳。1行＝同じ顔ぶれで撮った実物の枚数。
+   * 2人が写った1枚は { memberIds: [A, B], count: 1 }（実物は1枚。A・B それぞれの「延べ枚数」には1枚ずつ入る）。
+   * 内訳の合計（実物）は chekiCount を超えない。足りない分は「メンバー未設定」。
    */
-  chekiByMember: { memberId: ID; count: number }[];
+  chekiShots: ChekiShot[];
   chekiYen: number;
   goodsYen: number;
   transportYen: number;

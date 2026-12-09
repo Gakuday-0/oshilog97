@@ -6,7 +6,7 @@ import type { Repositories } from '../data/repositories';
 import { EmptyState, LinkButton, Screen, ToastProvider } from '../components';
 import { AppShell } from './AppShell';
 import { ROUTES } from './routes';
-import { SettingsProvider } from './SettingsProvider';
+import { SettingsProvider, SettingsSaveError } from './SettingsProvider';
 import { LinkOpenerProvider } from './LinkOpener';
 
 function RouteError() {
@@ -53,6 +53,7 @@ export function App({ repos }: { repos?: Repositories }) {
     <RepositoryProvider repos={r}>
       <SettingsProvider>
         <ToastProvider>
+          <SettingsSaveError />
           <LinkOpenerProvider>
             <RouterProvider router={router} />
           </LinkOpenerProvider>

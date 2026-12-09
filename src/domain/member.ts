@@ -21,10 +21,32 @@ export function wasMemberOf(m: Member, groupId: ID): boolean {
   return m.affiliations.some((a) => a.groupId === groupId) || m.groupId === groupId;
 }
 
-/** ある日の所属（記録の日付から当時のグループを引く）。わからなければ代表の所属 */
-export function groupOn(m: Member, date: ISODate): ID {
-  const hit = m.affiliations.find((a) => (!a.from || a.from <= date) && (!a.to || date <= a.to));
-  return hit?.groupId ?? m.groupId;
+const ROLE_ORDER: Record<Affiliation['role'], number> = { member: 0, concurrent: 1, trainee: 2 };
+
+/**
+ * ある日の所属（兼任なら全部）。並びは「正規 → 兼任 → 研究生」、同じなら始まりが早い順。
+ * 期間がわからない所属（from・to が無い）は、いつでも当てはまるとみなす。
+ */
+export function groupsOn(m: Member, date: ISODate): ID[] {
+  const hits = m.affiliations
+    .filter((a) => (!a.from || a.from <= date) && (!a.to || date <= a.to))
+    .sort((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || (a.from ?? '').localeCompare(b.from ?? ''));
+  return [...new Set(hits.map((a) => a.groupId))];
+}
+
+/**
+ * ある日の代表の所属（記録の日付から当時のグループを引く）。兼任のときは正規の所属を先に。
+ * prefer に入っているグループ（参戦記録の出演グループなど）があれば、それを選ぶ。わからなければ代表の所属。
+ */
+export function groupOn(m: Member, date: ISODate, prefer: ID[] = []): ID {
+  const on = groupsOn(m, date);
+  return on.find((g) => prefer.includes(g)) ?? on[0] ?? m.groupId;
+}
+
+/** ある日の活動名（改名の前なら前の名前）。formerNames の until はその名前を使った最後の日 */
+export function nameOn(m: Member, date: ISODate): string {
+  const older = [...(m.formerNames ?? [])].filter((f) => f.until && date <= f.until).sort((a, b) => (a.until ?? '').localeCompare(b.until ?? ''));
+  return older[0]?.name ?? m.name;
 }
 
 /** そのグループでの所属の終わり方（卒業・移籍）。まだ所属していれば undefined */

@@ -7,6 +7,7 @@ import { useDirectoryIndex } from '../../hooks/useDirectoryIndex';
 import { OSHI_LEVELS, oshiLevelLabel, useMainOshiImpact } from '../shared/OshiControl';
 import { loadOshiTargets, type OshiTargets } from './shared';
 import s from './mypage.module.css';
+import { userMessage } from '../../data/errors';
 
 interface Resolved {
   entry: OshiEntry;
@@ -119,8 +120,8 @@ function LevelSheetBody({ selected, onDone }: { selected: Resolved; onDone: () =
   const apply = async (level: OshiLevel) => {
     try {
       await upsert.run(level);
-    } catch {
-      toast('変更できませんでした。もう一度お試しください');
+    } catch (e) {
+      toast(userMessage(e, '変更できませんでした。もう一度お試しください'));
       return;
     }
     onDone();
@@ -213,8 +214,8 @@ function LevelSheetBody({ selected, onDone }: { selected: Resolved; onDone: () =
           onClick={async () => {
             try {
               await remove.run(entry.id);
-            } catch {
-              toast('登録を外せませんでした。もう一度お試しください');
+            } catch (e) {
+              toast(userMessage(e, '登録を外せませんでした。もう一度お試しください'));
               return;
             }
             onDone();

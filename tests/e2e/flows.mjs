@@ -163,21 +163,29 @@ await step('公式リンク：開く前に確認が出る（仮データは exam
   expect((await dialog.innerText()).includes('example.com'), 'リンク先が example.com でない');
 });
 
-await step('チェキの枚数：メンバーごとに分けて記録できる（残りは「メンバー未設定」）', async (page, go) => {
+await step('チェキの枚数：2人で写った1枚は実物1枚、メンバーごとの延べにはそれぞれ1枚（残りは「メンバー未設定」）', async (page, go) => {
   await go('/activity/records/r19');
   const list = page.getByRole('list', { name: 'メンバーごとの枚数' });
   await list.waitFor();
   const before = await list.innerText();
-  expect(/天野 そら\s*3\s*枚/.test(before) && /結城 るか\s*2\s*枚/.test(before), `分けた枚数が出ない: ${before}`);
+  // 見本：そら1人で2枚・るか1人で1枚・2人で1枚・未設定1枚（撮影した枚数5）
+  expect(/天野 そら\s*3\s*枚/.test(before) && /結城 るか\s*2\s*枚/.test(before), `延べの枚数が出ない: ${before}`);
+  expect(/いっしょに[^\n]*\s*1\s*枚/.test(before) && /メンバー未設定\s*1\s*枚/.test(before), `いっしょの行・未設定が出ない: ${before}`);
   await go('/activity/records/r19/edit');
-  const input = page.getByRole('textbox', { name: '結城 るかと撮った枚数' });
+  const input = page.getByRole('textbox', { name: '結城 るかが1人で写った枚数' });
   await input.fill('0');
   await input.blur();
-  await page.getByText(/メンバー未設定/).first().waitFor();
+  await page.getByText(/内訳の合計\s*3\s*枚／撮影した枚数\s*5\s*枚/).waitFor();
+  // いっしょに写った行を足しても、撮影した枚数（実物）は1枚しか増えない（ここでは5枚の内に収まる）
+  await page.getByRole('button', { name: 'いっしょに写ったチェキを足す' }).click();
+  await page.getByText(/内訳の合計\s*4\s*枚／撮影した枚数\s*5\s*枚/).waitFor();
   await page.getByRole('button', { name: '保存する' }).click();
   await page.waitForURL(/#\/activity\/records\/r19$/);
   const after = await page.getByRole('list', { name: 'メンバーごとの枚数' }).innerText();
-  expect(/メンバー未設定\s*2\s*枚/.test(after), `未設定の行が出ない: ${after}`);
+  expect(/天野 そら\s*4\s*枚/.test(after) && /結城 るか\s*2\s*枚/.test(after), `延べが合わない: ${after}`);
+  expect(/いっしょに[^\n]*\s*2\s*枚/.test(after) && /メンバー未設定\s*1\s*枚/.test(after), `いっしょの行・未設定が合わない: ${after}`);
+  const stat = await page.getByText(/撮影したチェキ/).first().locator('..').innerText();
+  expect(/5\s*枚/.test(stat), `撮影した枚数が実物の5枚でない: ${stat}`);
 });
 
 await step('入力の途中：離れる前に確認が出て、戻ると続きから入力できる', async (page, go) => {
@@ -248,6 +256,114 @@ await step('チェキ：登録のあと「続けて追加」、詳細の「戻�
   expect((await page.getByRole('button', { name: /続けて追加する/ }).or(page.getByRole('link', { name: /続けて追加する/ })).count()) > 0, '続けて追加がない');
   await page.getByRole('button', { name: '戻る' }).click();
   await page.waitForURL(/#\/cheki(\?|$)/);
+});
+
+await step('チェキを参戦記録につなぐとき、記録のチェキ代に足すかを選べる（足すと記録の金額が増える）', async (page, go) => {
+  await go('/activity/records/r19');
+  await page.getByText('¥7,500').first().waitFor();
+  await page.getByRole('link', { name: /この日のチェキをアルバムに追加/ }).click();
+  await page.getByRole('button', { name: /見本の画像で試す/ }).click();
+  await page.waitForURL(/#\/cheki\/new\/edit/);
+  await page.getByRole('button', { name: /次へ/ }).click();
+  await page.waitForURL(/#\/cheki\/new\/info/);
+  await page.getByText('参戦記録とつながっています').waitFor();
+  await page.getByRole('button', { name: /詳しい情報/ }).click();
+  await page.getByLabel('金額（1枚）').fill('1500');
+  const sw = page.getByRole('switch', { name: '参戦記録のチェキ代に足す' });
+  await sw.waitFor();
+  // 記録のチェキ代が0円でないので、はじめは「足さない」
+  expect((await sw.getAttribute('aria-checked')) === 'false', 'はじめから足す設定になっている');
+  await sw.click();
+  await page.getByText(/¥7,500 に ¥1,500 を足して ¥9,000/).waitFor();
+  await page.getByRole('button', { name: '登録する' }).click();
+  await page.waitForURL(/#\/cheki\/(?!new)[^/?]+/);
+  await go('/activity/records/r19');
+  await page.getByText('¥9,000').first().waitFor();
+});
+
+await step('戻る：ほかのタブから開いた画面の「戻る」は来たタブへ。名鑑タブの前の画面は消えない', async (page, go) => {
+  await go('/directory');
+  await page.getByRole('link', { name: /あおぞらメトロノーム/ }).first().click();
+  await page.waitForURL(/groups\/g1/);
+  const nav = page.getByRole('navigation', { name: 'メインメニュー' });
+  await nav.getByRole('link', { name: 'ホーム' }).click();
+  await page.waitForURL(/#\/(\?|$)/);
+  await page.locator('main').getByRole('link', { name: /天野 そら/ }).first().click();
+  await page.waitForURL(/members\/m101/);
+  await page.getByRole('button', { name: '戻る' }).click();
+  await page.waitForURL(/#\/(\?|$)/);
+  await nav.getByRole('link', { name: '名鑑' }).click();
+  await page.waitForURL(/groups\/g1/, { timeout: 5000 });
+});
+
+await step('アルバム：押しやすい「追加」の入口がある（44px 以上）', async (page, go) => {
+  await go('/cheki');
+  const add = page.locator('main').getByRole('link', { name: '追加' });
+  await add.waitFor();
+  const box = await add.boundingBox();
+  expect(box && box.height >= 44 && box.width >= 44, `小さい: ${JSON.stringify(box)}`);
+  await add.click();
+  await page.waitForURL(/#\/cheki\/new/);
+});
+
+await step('新しい版のアプリのデータ：保存は成功したふりをせず、理由を知らせる', async (page, go) => {
+  await page.evaluate(() => localStorage.setItem('oshilog97:v2:user', JSON.stringify({ schema: 99, records: [] })));
+  await page.reload();
+  await go('/activity/records/new');
+  await page.getByLabel('イベント名').fill('保存できないはず');
+  await page.getByRole('button', { name: '記録する' }).click();
+  await page.getByText(/新しい版のアプリで保存されたため/).first().waitFor();
+  expect(page.url().includes('/activity/records/new'), '保存できたように画面が移った');
+  const raw = await page.evaluate(() => localStorage.getItem('oshilog97:v2:user'));
+  expect(JSON.parse(raw).schema === 99, '新しい版のデータが上書きされた');
+});
+
+await step('共有：保存する画像のファイル名に日付を入れない', async (page, go) => {
+  await go('/cheki/c01/share');
+  const btn = page.getByRole('button', { name: '画像を保存' });
+  await page.waitForFunction(() => {
+    const b = [...document.querySelectorAll('button')].find((x) => x.textContent?.includes('画像を保存'));
+    return b && !b.disabled;
+  });
+  const [dl] = await Promise.all([page.waitForEvent('download'), btn.click()]);
+  const name = dl.suggestedFilename();
+  expect(/^oshilog97-[a-z0-9]{8}\.png$/.test(name) && !/20\d\d/.test(name), `ファイル名: ${name}`);
+});
+
+await step('シートの中のボタンも 44px 以上（絞り込み・リンクの確認）', async (page, go) => {
+  const small = async () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('[role="dialog"] button, [role="dialog"] a[href], [role="dialog"] [role="radio"], [role="dialog"] select')]
+        .map((el) => ({ el, r: (el.closest('label') ?? el).getBoundingClientRect() }))
+        .filter(({ r }) => r.width > 0 && (r.height < 44 || r.width < 44))
+        .map(({ el, r }) => `${(el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 12)} ${Math.round(r.width)}×${Math.round(r.height)}`),
+    );
+  await go('/cheki');
+  await page.getByRole('button', { name: '絞り込み' }).click();
+  await page.getByRole('dialog').waitFor();
+  const a = await small();
+  expect(a.length === 0, `アルバムの絞り込み：${a.join(' / ')}`);
+  await go('/directory/groups/g1');
+  await page.getByRole('button', { name: /公式サイト|X|YouTube|TikTok|Instagram/ }).first().click();
+  await page.getByRole('dialog').waitFor();
+  const b = await small();
+  expect(b.length === 0, `リンクの確認：${b.join(' / ')}`);
+});
+
+await step('チェキの追加の途中でアプリを閉じても、開き直すと続きから（画像も残る）', async (page, go) => {
+  await go('/cheki/new');
+  await page.getByRole('button', { name: /見本の画像で試す/ }).click();
+  await page.waitForURL(/#\/cheki\/new\/edit/);
+  await page.getByRole('button', { name: /次へ/ }).click();
+  await page.waitForURL(/#\/cheki\/new\/info/);
+  await page.getByLabel('撮った日').waitFor();
+  await page.waitForTimeout(300); // 画像を保管庫に入れ終えるのを待つ
+  // 別のページ（アプリを閉じて開き直したのと同じ。sessionStorage は引き継がれない）
+  const again = await page.context().newPage();
+  await again.goto(urlFor(base, '/cheki/new/info'));
+  await again.getByLabel('撮った日').waitFor({ timeout: 8000 });
+  expect((await again.getByText('登録する画像がありません').count()) === 0, '画像が消えた');
+  await again.close();
 });
 
 await step('名鑑：「東海すべて」を選ぶと URL に残り、読み直しても変わらない', async (page, go) => {

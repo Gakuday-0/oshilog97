@@ -1,10 +1,10 @@
-import { useMemo, useState, type ChangeEvent } from 'react';
+import { useState, type ChangeEvent } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { Icon, Notice, Screen, placeholderSrc } from '../../components';
 import { useQuery } from '../../data/RepositoryProvider';
 import { formatDateDot, todayISO } from '../../domain/date';
 import { fileToDataUrl } from '../../lib/platform';
-import { DEFAULT_EDIT, getDraft, markFlowDone, setDraft, setDraftForm, type ChekiCarry, type ChekiDraft } from './draftStore';
+import { DEFAULT_EDIT, markFlowDone, setDraft, setDraftForm, useChekiDraft, type ChekiCarry, type ChekiDraft } from './draftStore';
 import { useAddFlowGuard } from './flowGuard';
 import { Pad, Steps } from './parts';
 import s from './cheki.module.css';
@@ -22,8 +22,8 @@ export function ChekiAddScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // 編集の画面から戻ってきたとき：前に選んだ画像がある
-  const existing = useMemo(() => getDraft(), []);
-  const guard = useAddFlowGuard(!!existing);
+  const { draft: existing, loading: draftLoading } = useChekiDraft();
+  const guard = useAddFlowGuard(!!existing || draftLoading);
 
   const start = (image: string, source: ChekiDraft['source']) => {
     const next: ChekiDraft = { image, source, edit: { ...DEFAULT_EDIT } };

@@ -94,6 +94,12 @@ export function DirectoryScreen() {
     setParams(next, { replace: true });
   };
 
+  // 地方を切り替えたら、前の地方の都道府県の指定は外す（検索語と五十音の行はそのまま）
+  useEffect(() => {
+    if (prefParam && !validPref(prefParam)) set({ pref: '' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [region.id, prefParam]);
+
   // 種類ごとに検索語と行を覚える（切り替えると、その種類の前の条件に戻る）
   useEffect(() => {
     saveKindFilter(tab, { q, row });
@@ -144,6 +150,8 @@ export function DirectoryScreen() {
     },
     [key, shown],
     ['directory'],
+    // 前の結果は残す（下で、いまの条件の結果かを key で確かめて出し分ける）
+    { keepPrevious: true },
   );
   // 条件が変わって読み直している間は、同じ種類の前の結果を出しておく（ちらつかないように）
   const fresh = state.data?.key === key ? state.data : undefined;

@@ -15,7 +15,13 @@ const SIZES = [
   { w: 360, h: 640 },
   { w: 320, h: 568 },
 ];
-const routes = routeList();
+// 画面の表のほかに、切り替えた状態（カレンダー・集計・メンバー別のアルバム）も確かめる
+const EXTRA = [
+  { url: '/activity?view=calendar&d=2026-12-06', title: '推し活（カレンダー）', tab: 'activity', hideTabBar: false },
+  { url: '/activity?view=summary', title: '推し活（集計）', tab: 'activity', hideTabBar: false },
+  { url: '/cheki?view=member', title: 'チェキ（メンバー別）', tab: 'cheki', hideTabBar: false },
+];
+const routes = [...routeList(), ...EXTRA];
 const { base, stop } = await startPreview(4174);
 // 日付の入力欄を日本の表示（2026/12/09）にする（LANG で決まる）
 const browser = await chromium.launch({ args: ['--lang=ja-JP'], env: { ...process.env, LANG: 'ja_JP.UTF-8', LANGUAGE: 'ja' } });

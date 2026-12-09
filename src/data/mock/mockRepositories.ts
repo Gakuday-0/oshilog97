@@ -8,11 +8,15 @@
  * 保存データの読み込みに失敗しても、見本で上書きしない：
  * - 壊れていて読めない → 元のデータを別のキーに保管し、空の状態で開いて知らせる
  * - 新しい版のアプリのデータ → 上書きしないよう、保存を止めて知らせる
- * - 古い版（v1）のデータ → v2 に移す（画像は保管庫へ。移し終えるまで v1 は残す）
+ * - 古い版（v1）のデータ → v2 に移す（画像は保管庫へ。移し終えるまで v1 は残し、途中で閉じても次に開いたとき続きから移す）
+ * - 保存を止めているあいだの書き込みは、成功したふりをせず StorageReadOnlyError を返す
+ * - 「すべて消す」「見本に戻す」は画像の保管庫も空にする。開いたときに、どのチェキにも使われていない画像を片付ける
  */
 import type {
+  ChekiFacets,
   ChekiImageInput,
   ChekiListQuery,
+  ChekiSaveOptions,
   DirectoryBatch,
   DirectoryKind,
   DirectoryQuery,
@@ -23,12 +27,13 @@ import type {
   Repositories,
   StorageStatus,
 } from '../repositories';
-import type { Account, Agency, AppSettings, AttendanceRecord, Cheki, Expense, Group, ID, Member, Membership, OshiEntry, UserProfile, Venue } from '../../domain/types';
+import type { Account, Agency, AppSettings, AttendanceRecord, Cheki, ChekiShot, Expense, Group, ID, Member, Membership, OshiEntry, UserProfile, Venue } from '../../domain/types';
 import { kanaRow, normalizeForSearch } from '../../domain/format';
 import { PREFECTURES } from '../../domain/area';
 import { isCurrentMemberOf, wasMemberOf } from '../../domain/member';
 import { daysUntilBirthday } from '../../domain/date';
-import { StorageFullError } from '../errors';
+import { StorageFullError, StorageReadOnlyError } from '../errors';
+import { normalizeShots } from '../../domain/aggregate';
 import { AGENCIES, GROUPS, MEMBERS, VENUES } from './seedDirectory';
 import { FEATURES, NEWS } from './seedContent';
 import { createDefaultImageStore, type ImageStore } from './imageStore';
@@ -50,6 +55,8 @@ interface UserState {
   settings: AppSettings;
   account: Account;
   membership: Membership;
+  /** v1 から移している途中（画像を保管庫に入れ終えていない）。入れ終えたら消す */
+  pendingMigration?: { from: 'v1'; keys: string[] };
 }
 
 function clone<T>(v: T): T {
@@ -101,38 +108,56 @@ function normalizeState(raw: Partial<UserState>): UserState {
     schema: SCHEMA,
     oshi: arr(raw.oshi, 'oshi'),
     chekis: arr(raw.chekis, 'chekis'),
-    records: arr(raw.records, 'records').map((r) => ({ ...r, chekiByMember: Array.isArray(r.chekiByMember) ? r.chekiByMember : [] })),
+    records: arr(raw.records, 'records').map((r) => normalizeRecord(r)),
     expenses: arr(raw.expenses, 'expenses'),
     profile: { ...EMPTY_PROFILE, ...raw.profile },
     settings: normalizeSettings(raw.settings),
     account: raw.account ?? { status: 'guest', createdAt: new Date().toISOString() },
     membership: raw.membership ?? { plan: 'free' },
+    ...(raw.pendingMigration?.keys?.length ? { pendingMigration: raw.pendingMigration } : {}),
   };
+}
+/** 記録の内訳を整える（前の試作の chekiByMember は、1人ずつ写った行に直す） */
+function normalizeRecord(r: AttendanceRecord & { chekiByMember?: { memberId: ID; count: number }[] }): AttendanceRecord {
+  const { chekiByMember, ...rest } = r;
+  const shots: ChekiShot[] = Array.isArray(r.chekiShots)
+    ? r.chekiShots
+    : Array.isArray(chekiByMember)
+      ? chekiByMember.map((x) => ({ memberIds: [x.memberId], count: x.count }))
+      : [];
+  return { ...rest, chekiShots: normalizeShots(shots) };
 }
 
 /** v1 の保存データ（画像を文字データの中に持ち、メンバー別の枚数が無い） */
 interface V1Cheki extends Omit<Cheki, 'imageKey' | 'thumbKey'> {
   image: string;
 }
-interface V1State extends Omit<UserState, 'schema' | 'chekis' | 'records'> {
+interface V1State extends Omit<UserState, 'schema' | 'chekis' | 'records' | 'pendingMigration'> {
   schema: 1;
   chekis: V1Cheki[];
-  records: Omit<AttendanceRecord, 'chekiByMember'>[];
+  records: Omit<AttendanceRecord, 'chekiShots'>[];
 }
-/** v1 → v2。画像は pending に出す（保管庫に入れ終えるまで v1 を消さない） */
+/** v1 のチェキの画像（保管庫に入れるもの）を取り出す */
+function v1Images(v1: V1State): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const c of v1.chekis ?? []) if (c.image && !c.image.startsWith('placeholder:')) out.set(`img_${c.id}`, c.image);
+  return out;
+}
+/**
+ * v1 → v2。画像は pending に出す（保管庫に入れ終えるまで v1 を消さない）。
+ * チェキの内訳：推したメンバーが1人なら、その人が1人で写った枚数にする。2人以上なら分け方がわからないので「メンバー未設定」。
+ */
 export function migrateV1(v1: V1State, pending: Map<string, string>): UserState {
-  const chekis: Cheki[] = (v1.chekis ?? []).map(({ image, ...c }) => {
-    if (image.startsWith('placeholder:')) return { ...c, imageKey: image };
-    const key = `img_${c.id}`;
-    pending.set(key, image);
-    return { ...c, imageKey: key };
-  });
+  const imgs = v1Images(v1);
+  for (const [k, v] of imgs) pending.set(k, v);
+  const chekis: Cheki[] = (v1.chekis ?? []).map(({ image, ...c }) => ({ ...c, imageKey: image.startsWith('placeholder:') ? image : `img_${c.id}` }));
   const records: AttendanceRecord[] = (v1.records ?? []).map((r) => ({
     ...r,
-    // 推したメンバーが1人なら、その人の枚数にする。2人以上なら分け方がわからないので「メンバー未設定」にする
-    chekiByMember: r.memberIds.length === 1 && r.chekiCount > 0 ? [{ memberId: r.memberIds[0]!, count: r.chekiCount }] : [],
+    chekiShots: r.memberIds.length === 1 && r.chekiCount > 0 ? [{ memberIds: [r.memberIds[0]!], count: r.chekiCount }] : [],
   }));
-  return normalizeState({ ...(v1 as unknown as Partial<UserState>), chekis, records });
+  const s = normalizeState({ ...(v1 as unknown as Partial<UserState>), chekis, records });
+  if (imgs.size) s.pendingMigration = { from: 'v1', keys: [...imgs.keys()] };
+  return s;
 }
 
 export interface KeyValueStorage {
@@ -175,20 +200,53 @@ function page<T>(list: T[], q: DirectoryQuery | undefined): T[] {
 const groupPrefs = (g: Group) => [g.prefectureId, ...(g.activityPrefectureIds ?? [])];
 
 /** 通信のあるサービスに近づけるため、少しだけ待つ（0 で待たない） */
+/** 保存容量の上限のエラーか（ブラウザーによって名前が違う） */
+function isQuotaError(e: unknown): boolean {
+  const name = (e as { name?: string } | null)?.name;
+  return name === 'QuotaExceededError' || name === 'NS_ERROR_DOM_QUOTA_REACHED' || (e instanceof DOMException && e.code === 22);
+}
+/** 窓口の関数が、いつも Promise を返すようにする（その場で投げたエラーも reject にする） */
+function alwaysAsync<T extends object>(o: T): T {
+  const out = {} as Record<string, unknown>;
+  for (const [k, v] of Object.entries(o)) {
+    out[k] =
+      typeof v === 'function'
+        ? (...a: unknown[]) => {
+            try {
+              return Promise.resolve((v as (...x: unknown[]) => unknown)(...a));
+            } catch (e) {
+              return Promise.reject(e);
+            }
+          }
+        : v;
+  }
+  return out as T;
+}
+
 function delay<T>(v: T, ms: number): Promise<T> {
   return ms > 0 ? new Promise((r) => setTimeout(() => r(v), ms)) : Promise.resolve(v);
 }
 
+/** 仮データの窓口（テスト用に、開いたときの片付けの終わりを待てる） */
+export type MockRepositories = Repositories & { ready: Promise<void> };
+
 export function createMockRepositories(
   opts: { storage?: KeyValueStorage; latencyMs?: number; images?: ImageStore } = {},
-): Repositories {
+): MockRepositories {
   const storage = opts.storage ?? (typeof localStorage !== 'undefined' ? localStorage : undefined);
   const latency = opts.latencyMs ?? 0;
   const images = opts.images ?? createDefaultImageStore();
   /** 保管庫に入れ終えていない画像（v1 から移したもの） */
   const pendingImages = new Map<string, string>();
-  /** 新しい版のデータを読んだときは、上書きしないよう保存を止める */
+  /** 新しい版のデータを読んだとき・壊れたデータを保管できなかったときは、上書きしないよう保存を止める */
   let persist = true;
+  let readOnlyReason: string | undefined;
+  const stopSaving = (reason: string) => {
+    persist = false;
+    readOnlyReason = reason;
+  };
+  /** いま保管庫に入れている途中の画像（片付けで消さない） */
+  const inFlight = new Set<string>();
   let status: StorageStatus = { state: 'ok' };
 
   function readStatus(): StorageStatus {
@@ -214,7 +272,7 @@ export function createMockRepositories(
       storage?.setItem(key, raw);
     } catch {
       // 保管できない（容量不足）ときは、元のキーを上書きしない
-      persist = false;
+      stopSaving('前の記録を保管する場所が足りないため、記録を変更できません。端末の空きを増やしてから開き直してください');
       return STORAGE_KEY;
     }
     return key;
@@ -233,7 +291,7 @@ export function createMockRepositories(
       }
       if (parsed && typeof parsed.schema === 'number' && parsed.schema > SCHEMA) {
         // 新しい版のアプリのデータ：読めないが、消さない
-        persist = false;
+        stopSaving('この記録は新しい版のアプリで保存されたため、この版では変更できません。アプリを最新にしてください');
         writeStatus({ state: 'newer', backupKey: STORAGE_KEY, detectedAt: now() });
         return emptyState();
       }
@@ -256,8 +314,7 @@ export function createMockRepositories(
         const v1 = JSON.parse(v1raw) as V1State;
         if (v1.schema !== 1) throw new Error('schema');
         const s = migrateV1(v1, pendingImages);
-        save(s);
-        void flushPendingImages().then((done) => done && storage.removeItem(LEGACY_KEY_V1));
+        save(s); // 移している途中の印（pendingMigration）つきで保存。v1 は画像を入れ終えるまで残す
         return s;
       } catch {
         const backupKey = keepBackup(v1raw, 'corrupt');
@@ -276,7 +333,7 @@ export function createMockRepositories(
     try {
       storage.setItem(STORAGE_KEY, JSON.stringify(s));
     } catch (e) {
-      if (e instanceof DOMException && (e.name === 'QuotaExceededError' || e.code === 22)) throw new StorageFullError();
+      if (isQuotaError(e)) throw new StorageFullError();
       throw e;
     }
   }
@@ -295,7 +352,61 @@ export function createMockRepositories(
   }
 
   let state = load();
+
+  /**
+   * v1 からの移し替えを終わらせる（開くたびに、途中なら続きから）。
+   * 画像を全部保管庫に入れ終えてから、印を消して v1 を消す。途中で閉じても v1 が残っているので、次に開いたとき続きから移せる。
+   */
+  async function finishMigration(): Promise<void> {
+    const pm = state.pendingMigration;
+    if (!pm || !storage || !persist) return;
+    if (!pendingImages.size) {
+      // 前に開いたときの続き：v1 から画像を読み直す（保管庫にもう入っているものは入れ直さない）
+      const v1raw = storage.getItem(LEGACY_KEY_V1);
+      if (v1raw) {
+        try {
+          const imgs = v1Images(JSON.parse(v1raw) as V1State);
+          const have = new Set(await images.keys().catch(() => [] as string[]));
+          for (const k of pm.keys) {
+            const data = imgs.get(k);
+            if (data && !have.has(k)) pendingImages.set(k, data);
+          }
+        } catch {
+          return; // v1 が読めないときは印を残す（次に開いたとき、もう一度）
+        }
+      } else {
+        // v1 が無い：保管庫に全部あるか確かめる
+        const have = new Set(await images.keys().catch(() => [] as string[]));
+        if (pm.keys.some((k) => !have.has(k))) return;
+      }
+    }
+    if (!(await flushPendingImages())) return;
+    try {
+      const next = clone(state);
+      delete next.pendingMigration;
+      save(next);
+      state = next;
+      storage.removeItem(LEGACY_KEY_V1);
+    } catch {
+      /* 次に開いたとき、もう一度 */
+    }
+  }
+  /** どのチェキにも使われていない画像を片付ける（保存に失敗したときの残りなど） */
+  async function sweepOrphans(): Promise<void> {
+    if (!persist || state.pendingMigration) return;
+    const keys = await images.keys().catch(() => [] as string[]);
+    const used = new Set<string>();
+    for (const c of state.chekis) {
+      used.add(c.imageKey);
+      if (c.thumbKey) used.add(c.thumbKey);
+    }
+    for (const k of keys) if (!used.has(k) && !inFlight.has(k) && !pendingImages.has(k)) await images.remove(k).catch(() => undefined);
+  }
+  /** 開いたときの片付け（テストで終わりを待てるよう Promise を持っておく） */
+  const ready: Promise<void> = finishMigration().then(sweepOrphans, sweepOrphans);
+
   function mutate<R>(fn: (s: UserState) => R): R {
+    if (!persist) throw new StorageReadOnlyError(readOnlyReason);
     const next = clone(state);
     const r = fn(next);
     save(next); // 保存に失敗したら state は変えない
@@ -322,6 +433,7 @@ export function createMockRepositories(
       if (q?.birthdayWithin) {
         if (!m.birthday || daysUntilBirthday(q.birthdayWithin.from, m.birthday.month, m.birthday.day) > q.birthdayWithin.days) return false;
       }
+      if (q?.birthdayMonth && m.birthday?.month !== q.birthdayMonth) return false;
       const groupNames = m.affiliations.map((a) => groupById.get(a.groupId)?.name);
       return matches(q?.q, m.name, m.kana, ...groupNames, m.color.name, ...(m.formerNames ?? []).flatMap((f) => [f.name, f.kana]));
     }).sort(byKana);
@@ -338,6 +450,24 @@ export function createMockRepositories(
     (!o?.year || c.takenOn.startsWith(`${o.year}-`)) &&
     (!o?.tag || c.tags.includes(o.tag)) &&
     (!o?.unlinked || !c.recordId);
+
+  /** その地方のニュース・特集か（グループに関係しないものは、どの地方にも出す） */
+  const inRegion = (regionId: string | undefined, groupIds: ID[], memberIds: ID[] = []) => {
+    if (!regionId || (!groupIds.length && !memberIds.length)) return true;
+    const gs = [...groupIds, ...memberIds.flatMap((id) => MEMBERS.find((m) => m.id === id)?.affiliations.map((a) => a.groupId) ?? [])];
+    return gs.some((gid) => {
+      const g = groupById.get(gid);
+      return !!g && prefOk({ regionId }, groupPrefs(g));
+    });
+  };
+  const sortCheki = (a: Cheki, b: Cheki) => b.takenOn.localeCompare(a.takenOn) || b.createdAt.localeCompare(a.createdAt);
+  /** 参戦記録のチェキ代を直す（チェキをつなぐ・外すときに選んだ分） */
+  const adjustRecords = (s: UserState, o?: ChekiSaveOptions) => {
+    for (const a of o?.adjustRecordYen ?? []) {
+      const r = s.records.find((x) => x.id === a.recordId);
+      if (r) r.chekiYen = Math.max(0, r.chekiYen + Math.round(a.deltaYen));
+    }
+  };
 
   const repos: Repositories = {
     directory: {
@@ -385,10 +515,11 @@ export function createMockRepositories(
           const ms = new Set(o.memberIds ?? []);
           list = list.filter((n) => n.groupIds.some((g) => gs.has(g)) || n.memberIds.some((m) => ms.has(m)));
         }
+        list = list.filter((n) => inRegion(o?.regionId, n.groupIds, n.memberIds));
         return ok(o?.limit ? list.slice(0, o.limit) : list);
       },
       getNews: (id) => ok(NEWS.find((n) => n.id === id)),
-      listFeatures: () => ok([...FEATURES].sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))),
+      listFeatures: (o) => ok([...FEATURES].filter((f) => inRegion(o?.regionId, f.groupIds)).sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))),
       getFeature: (id) => ok(FEATURES.find((f) => f.id === id)),
     },
 
@@ -415,30 +546,69 @@ export function createMockRepositories(
     },
 
     cheki: {
-      list: (o) =>
-        ok(state.chekis.filter((c) => chekiFilter(c, o)).sort((a, b) => b.takenOn.localeCompare(a.takenOn) || b.createdAt.localeCompare(a.createdAt))),
+      list: (o) => ok(page(state.chekis.filter((c) => chekiFilter(c, o)).sort(sortCheki), o)),
+      count: (o) => ok(state.chekis.filter((c) => chekiFilter(c, o)).length),
+      facets: () => {
+        const members = new Map<ID, number>();
+        const months = new Map<string, number>();
+        const tags = new Map<string, number>();
+        let noMember = 0;
+        for (const c of state.chekis) {
+          if (!c.memberIds.length) noMember += 1;
+          for (const id of new Set(c.memberIds)) members.set(id, (members.get(id) ?? 0) + 1);
+          const mo = c.takenOn.slice(0, 7);
+          months.set(mo, (months.get(mo) ?? 0) + 1);
+          for (const t of c.tags) tags.set(t, (tags.get(t) ?? 0) + 1);
+        }
+        const f: ChekiFacets = {
+          total: state.chekis.length,
+          members: [...members.entries()].sort((a, b) => b[1] - a[1]).map(([memberId, count]) => ({ memberId, count })),
+          noMember,
+          months: [...months.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([month, count]) => ({ month, count })),
+          tags: [...tags.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'ja')).map(([tag, count]) => ({ tag, count })),
+        };
+        return ok(f);
+      },
       get: (id) => ok(state.chekis.find((c) => c.id === id)),
-      create: async (input: NewCheki, image: ChekiImageInput) => {
+      create: async (input: NewCheki, image: ChekiImageInput, o?: ChekiSaveOptions) => {
+        if (!persist) throw new StorageReadOnlyError(readOnlyReason);
         const id = newId('cheki');
         const imageKey = `img_${id}`;
         const thumbKey = image.thumb ? `thumb_${id}` : undefined;
-        // 画像を先に保管庫へ（失敗したら記録も作らない）
-        await images.put(imageKey, image.full);
-        if (thumbKey && image.thumb) await images.put(thumbKey, image.thumb);
-        return ok(
-          mutate((s) => {
+        const written: string[] = [];
+        inFlight.add(imageKey);
+        if (thumbKey) inFlight.add(thumbKey);
+        try {
+          // 画像を先に保管庫へ。途中で失敗したら、入れた画像を消して記録も作らない（画像だけが残らないように）
+          await images.put(imageKey, image.full);
+          written.push(imageKey);
+          if (thumbKey && image.thumb) {
+            await images.put(thumbKey, image.thumb);
+            written.push(thumbKey);
+          }
+          const c = mutate((s) => {
             const c: Cheki = { ...input, id, imageKey, ...(thumbKey ? { thumbKey } : {}), createdAt: now() };
             s.chekis.push(c);
+            adjustRecords(s, o);
             return c;
-          }),
-        );
+          });
+          return await ok(c);
+        } catch (e) {
+          for (const k of written) await images.remove(k).catch(() => undefined);
+          throw e;
+        } finally {
+          inFlight.delete(imageKey);
+          if (thumbKey) inFlight.delete(thumbKey);
+        }
       },
-      update: (id, patch) =>
+      update: (id, patch, o) =>
         ok(
           mutate((s) => {
             const c = s.chekis.find((x) => x.id === id);
             if (!c) throw new Error('チェキが見つかりません');
             Object.assign(c, patch);
+            if ('recordId' in patch && !patch.recordId) delete c.recordId;
+            adjustRecords(s, o);
             return c;
           }),
         ),
@@ -455,6 +625,11 @@ export function createMockRepositories(
         if (key.startsWith('placeholder:')) return undefined;
         if (key.startsWith('data:')) return key;
         return pendingImages.get(key) ?? (await images.get(key).catch(() => undefined));
+      },
+      // 端末の中の画像は期限なし（Supabase では署名つき URL の期限を返す）
+      imageUrlWithExpiry: async (key) => {
+        const url = await repos.cheki.imageUrl(key);
+        return url ? { url } : undefined;
       },
       tags: () => {
         const m = new Map<string, number>();
@@ -533,15 +708,22 @@ export function createMockRepositories(
         if (status.state === 'corrupt') writeStatus({ state: 'ok' });
         return delay(undefined, latency);
       },
-      reset: (mode) =>
-        ok(
-          mutate((s) => {
-            const fresh = mode === 'sample' ? sampleState() : emptyState(s.settings);
-            if (mode === 'sample') fresh.settings = s.settings; // 見た目の設定は残す
-            Object.assign(s, fresh);
-          }),
-        ),
+      reset: async (mode) => {
+        mutate((s) => {
+          const fresh = mode === 'sample' ? sampleState() : emptyState(s.settings);
+          if (mode === 'sample') fresh.settings = s.settings; // 見た目の設定は残す
+          for (const k of Object.keys(s) as (keyof UserState)[]) delete s[k];
+          Object.assign(s, fresh);
+        });
+        // 画像の保管庫も空にする（画面から消えても端末に残らないように）。移している途中の v1 も消す
+        pendingImages.clear();
+        await images.clear().catch(() => undefined);
+        storage?.removeItem(LEGACY_KEY_V1);
+        return delay(undefined, latency);
+      },
+      isWritable: () => ok(persist),
     },
   };
-  return repos;
+  const safe = Object.fromEntries(Object.entries(repos).map(([k, v]) => [k, alwaysAsync(v as object)])) as unknown as Repositories;
+  return Object.assign(safe, { ready });
 }

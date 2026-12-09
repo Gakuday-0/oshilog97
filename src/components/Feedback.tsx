@@ -34,7 +34,7 @@ export function Notice({ title, children, kind = 'unimplemented' }: { title: str
   return (
     <aside className={s.notice} data-kind={kind}>
       <p className={s.noticeTitle}>
-        {kind === 'unimplemented' && <Badge tone="solid">未実装</Badge>}
+        {kind === 'unimplemented' && <Badge tone="solid">準備中</Badge>}
         {title}
       </p>
       {children && <div className={s.noticeBody}>{children}</div>}
@@ -98,6 +98,36 @@ export function QueryView<T>({
     if (state.error) return <ErrorState what={what} error={state.error} onRetry={state.reload} />;
     return <Loading />;
   }
-  if (isEmpty?.(state.data)) return <>{empty ?? null}</>;
-  return <>{children(state.data)}</>;
+  // 前に読んだ中身はあるが、読み直しに失敗した：中身は出したまま、上に知らせる
+  const stale = state.error ? <StaleNotice what={what} error={state.error} onRetry={state.reload} /> : null;
+  if (isEmpty?.(state.data))
+    return (
+      <>
+        {stale}
+        {empty ?? null}
+      </>
+    );
+  return (
+    <>
+      {stale}
+      {children(state.data)}
+    </>
+  );
+}
+
+/** 読み直しに失敗したときの知らせ（前に読んだ中身は出したまま） */
+export function StaleNotice({ what = 'データ', error, onRetry }: { what?: string; error?: Error; onRetry?: () => void }) {
+  return (
+    <div className={s.stale} role="alert">
+      <p className={s.staleText}>
+        {what}を新しく読み込めませんでした。前に読んだ内容を出しています。
+        {error?.message ? <span className={s.errorDetail}>（{error.message}）</span> : null}
+      </p>
+      {onRetry && (
+        <Button variant="text" size="sm" icon="rotate" onClick={onRetry}>
+          もう一度読み込む
+        </Button>
+      )}
+    </div>
+  );
 }

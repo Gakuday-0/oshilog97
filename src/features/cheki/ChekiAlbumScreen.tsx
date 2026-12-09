@@ -4,8 +4,10 @@ import { Button, ChipGroup, EmptyState, Field, HeaderButton, Icon, LinkButton, Q
 import { useQuery } from '../../data/RepositoryProvider';
 import { formatDateDot, todayISO } from '../../domain/date';
 import type { Cheki } from '../../domain/types';
+import type { ChekiFacets, ChekiListQuery } from '../../data/repositories';
 import { useDirectoryIndex, type DirectoryIndex } from '../../hooks/useDirectoryIndex';
 import { kindLabel } from './labels';
+import { nameOn } from '../../domain/member';
 import { COUNT_LABEL, ChekiView } from './parts';
 import s from './cheki.module.css';
 
@@ -25,16 +27,25 @@ interface Filters {
   tag?: string;
 }
 
-function matches(c: Cheki, f: Filters): boolean {
-  if (f.member === NONE ? c.memberIds.length > 0 : f.member && !c.memberIds.includes(f.member)) return false;
-  if (f.ym && !c.takenOn.startsWith(f.ym)) return false;
-  if (f.tag && !c.tags.includes(f.tag)) return false;
-  return true;
+/** 窓口に渡す条件 */
+function toQuery(f: Filters): ChekiListQuery {
+  return {
+    memberId: f.member && f.member !== NONE ? f.member : undefined,
+    noMember: f.member === NONE ? true : undefined,
+    month: f.ym,
+    tag: f.tag,
+  };
 }
+/** 一度に読む枚数（「もっと見る」で増やす） */
+const PAGE = 60;
 
 /**
  * チェキのアルバム。「すべて」（月ごと）と「メンバー別」。
  * 絞り込み（メンバー・撮った月・タグ）は URL の ? に残す：?view=member&member=ID|none&ym=YYYY-MM&tag=タグ
+ * 読み方（枚数が増えても全部を一度に読まない）：
+ * - 数字と絞り込みの候補：facets（数だけ）
+ * - 画像の一覧：条件に合うものを PAGE 枚ずつ（list の limit）。枚数は count
+ * - メンバー別：メンバーごとに先頭の数枚だけ
  */
 export function ChekiAlbumScreen() {
   const [params, setParams] = useSearchParams();
@@ -48,21 +59,29 @@ export function ChekiAlbumScreen() {
   const filtered = !!(filters.member || filters.ym || filters.tag);
   const idx = useDirectoryIndex();
   const [sheet, setSheet] = useState(false);
+  const filterKey = `${filters.member ?? ''}|${filters.ym ?? ''}|${filters.tag ?? ''}`;
+  const [shown, setShown] = useState({ key: filterKey, n: PAGE });
+  const limit = shown.key === filterKey ? shown.n : PAGE;
 
-  const all = useQuery((r) => r.cheki.list(), [], ['cheki']);
-  // 絞り込みは窓口に問い合わせる（件数が増えても画面で全件を読まなくてよいように）
-  const hits = useQuery(
-    (r) =>
-      filtered
-        ? r.cheki.list({
-            memberId: filters.member && filters.member !== NONE ? filters.member : undefined,
-            noMember: filters.member === NONE ? true : undefined,
-            month: filters.ym,
-            tag: filters.tag,
-          })
-        : Promise.resolve(undefined),
-    [filters.member, filters.ym, filters.tag],
+  const facets = useQuery(async (r) => {
+    const f = await r.cheki.facets();
+    idx.prime(await r.directory.getMany({ memberIds: f.members.map((m) => m.memberId) }).catch(() => ({})));
+    return f;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [], ['cheki']);
+  // 月ごと・絞り込みの一覧（メンバー別でメンバーを選んでいないときは使わない）
+  const listMode = view === 'all' || !!filters.member;
+  const page = useQuery(
+    async (r) => {
+      if (!listMode) return undefined;
+      const q = toQuery(filters);
+      const [items, total] = await Promise.all([r.cheki.list({ ...q, limit }), r.cheki.count(q)]);
+      return { items, total };
+    },
+    [listMode, filters.member, filters.ym, filters.tag, limit],
     ['cheki'],
+    // 「もっと見る」（件数だけが増えた）ときは、読んだ分を出したまま続きを読む
+    { keepPrevious: (p, n) => p.slice(0, 4).every((d, i) => Object.is(d, n[i])) },
   );
 
   const patch = (p: Partial<Record<'view' | 'member' | 'ym' | 'tag', string | undefined>>, replace = true) => {
@@ -76,6 +95,7 @@ export function ChekiAlbumScreen() {
   // 表示を切り替えたら、メンバーの指定は外す（月・タグは残す）
   const setView = (v: View) => patch({ view: v === 'member' ? 'member' : undefined, member: undefined });
   const clearAll = () => patch({ member: undefined, ym: undefined, tag: undefined });
+  const monthTotals = useMemo(() => new Map((facets.data?.months ?? []).map((m) => [m.month, m.count])), [facets.data]);
 
   return (
     <Screen
@@ -101,9 +121,9 @@ export function ChekiAlbumScreen() {
       }
     >
       <QueryView
-        state={all}
+        state={facets}
         what="チェキ"
-        isEmpty={(list) => list.length === 0}
+        isEmpty={(f) => f.total === 0}
         empty={
           <EmptyState
             icon="cheki"
@@ -117,31 +137,36 @@ export function ChekiAlbumScreen() {
           />
         }
       >
-        {(list) => (
+        {(f) => (
           <>
-            <Summary list={list} />
-            {filtered && <FilterBar filters={filters} idx={idx} count={hits.data?.length} onRemove={(k) => patch({ [k]: undefined })} onClear={clearAll} />}
-            {filtered && !(view === 'member' && !filters.member) ? (
+            <Summary facets={f} />
+            {filtered && <FilterBar filters={filters} idx={idx} count={page.data?.total} onRemove={(k) => patch({ [k]: undefined })} onClear={clearAll} />}
+            {listMode ? (
               <QueryView
-                state={hits}
+                state={page}
                 what="チェキ"
-                isEmpty={(l) => l.length === 0}
+                isEmpty={(p) => !p || p.items.length === 0}
                 empty={<EmptyState title="条件に合うチェキはありません" body="絞り込みの条件を変えるか、外してください。" action={<Button variant="secondary" onClick={clearAll}>条件をすべて外す</Button>} />}
               >
-                {(l) => <MonthGrid chekis={l} idx={idx} />}
+                {(p) =>
+                  p && (
+                    <>
+                      <MonthGrid chekis={p.items} idx={idx} monthTotals={filtered ? undefined : monthTotals} />
+                      {p.items.length < p.total && (
+                        <div className={s.moreWrap}>
+                          <Button variant="secondary" block onClick={() => setShown({ key: filterKey, n: limit + PAGE })} disabled={page.loading}>
+                            {`もっと見る（あと${p.total - p.items.length}枚）`}
+                          </Button>
+                        </div>
+                      )}
+                    </>
+                  )
+                }
               </QueryView>
-            ) : view === 'member' ? (
-              filtered ? (
-                <QueryView state={hits} what="チェキ">
-                  {(l) => <MemberView chekis={l} idx={idx} params={params} />}
-                </QueryView>
-              ) : (
-                <MemberView chekis={list} idx={idx} params={params} />
-              )
             ) : (
-              <MonthGrid chekis={list} idx={idx} />
+              <MemberView facets={f} filters={filters} idx={idx} params={params} />
             )}
-            <FilterSheet open={sheet} onClose={() => setSheet(false)} list={list} filters={filters} idx={idx} onChange={(p) => patch(p)} onClear={clearAll} />
+            <FilterSheet open={sheet} onClose={() => setSheet(false)} facets={f} filters={filters} idx={idx} onChange={(p) => patch(p)} onClear={clearAll} />
           </>
         )}
       </QueryView>
@@ -149,22 +174,27 @@ export function ChekiAlbumScreen() {
   );
 }
 
-/** 枚数のまとめ（1行） */
-function Summary({ list }: { list: Cheki[] }) {
+/** 枚数のまとめ（1行）と、押しやすい追加の入口 */
+function Summary({ facets }: { facets: ChekiFacets }) {
   const today = todayISO();
   const year = today.slice(0, 4);
   const month = today.slice(0, 7);
-  const thisYear = list.filter((c) => c.takenOn.startsWith(year)).length;
-  const thisMonth = list.filter((c) => c.takenOn.startsWith(month)).length;
+  const thisYear = facets.months.filter((m) => m.month.startsWith(year)).reduce((a, m) => a + m.count, 0);
+  const thisMonth = facets.months.find((m) => m.month === month)?.count ?? 0;
   return (
-    <p className={s.summaryLine}>
-      <span>
-        {COUNT_LABEL.album} <strong className="num">{list.length}</strong>枚
-      </span>
-      <span className={s.summarySub}>
-        {Number(year)}年 <span className="num">{thisYear}</span>枚・今月 <span className="num">{thisMonth}</span>枚
-      </span>
-    </p>
+    <div className={s.summaryRow}>
+      <p className={s.summaryLine}>
+        <span>
+          {COUNT_LABEL.album} <strong className="num">{facets.total}</strong>枚
+        </span>
+        <span className={s.summarySub}>
+          {Number(year)}年 <span className="num">{thisYear}</span>枚・今月 <span className="num">{thisMonth}</span>枚
+        </span>
+      </p>
+      <LinkButton to="/cheki/new" variant="secondary" size="sm" icon="plus">
+        追加
+      </LinkButton>
+    </div>
   );
 }
 
@@ -202,24 +232,14 @@ function FilterBar({ filters, idx, count, onRemove, onClear }: { filters: Filter
 }
 
 /** 絞り込みの選択（メンバー・撮った月・タグ）。選ぶとすぐに一覧が変わる */
-function FilterSheet({ open, onClose, list, filters, idx, onChange, onClear }: { open: boolean; onClose: () => void; list: Cheki[]; filters: Filters; idx: DirectoryIndex; onChange: (p: Partial<Record<keyof Filters, string | undefined>>) => void; onClear: () => void }) {
-  const tags = useQuery((r) => (open ? r.cheki.tags() : Promise.resolve(undefined)), [open], ['cheki']);
+function FilterSheet({ open, onClose, facets, filters, idx, onChange, onClear }: { open: boolean; onClose: () => void; facets: ChekiFacets; filters: Filters; idx: DirectoryIndex; onChange: (p: Partial<Record<keyof Filters, string | undefined>>) => void; onClear: () => void }) {
+  const count = useQuery((r) => (open ? r.cheki.count(toQuery(filters)) : Promise.resolve(undefined)), [open, filters.member, filters.ym, filters.tag], ['cheki']);
   const memberOpts = useMemo(() => {
-    const count = new Map<string, number>();
-    let none = 0;
-    for (const c of list) {
-      if (!c.memberIds.length) none += 1;
-      for (const id of c.memberIds) count.set(id, (count.get(id) ?? 0) + 1);
-    }
-    const opts: ChipOption<string>[] = [...count.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .map(([id, n]) => ({ value: id, label: `${idx.member(id)?.name ?? '…'}（${n}）`, swatch: idx.member(id)?.color.hex }));
-    if (none) opts.push({ value: NONE, label: `メンバー未設定（${none}）` });
+    const opts: ChipOption<string>[] = facets.members.map((m) => ({ value: m.memberId, label: `${idx.member(m.memberId)?.name ?? '…'}（${m.count}）`, swatch: idx.member(m.memberId)?.color.hex }));
+    if (facets.noMember) opts.push({ value: NONE, label: `メンバー未設定（${facets.noMember}）` });
     return [{ value: '', label: '指定しない' }, ...opts];
-  }, [list, idx]);
-  const months = useMemo(() => [...new Set(list.map((c) => c.takenOn.slice(0, 7)))].sort().reverse(), [list]);
-  const tagOpts: ChipOption<string>[] = [{ value: '', label: '指定しない' }, ...(tags.data ?? []).map((t) => ({ value: t.tag, label: `#${t.tag}（${t.count}）` }))];
-  const count = list.filter((c) => matches(c, filters)).length;
+  }, [facets, idx]);
+  const tagOpts: ChipOption<string>[] = [{ value: '', label: '指定しない' }, ...facets.tags.map((t) => ({ value: t.tag, label: `#${t.tag}（${t.count}）` }))];
 
   return (
     <Sheet open={open} title="チェキを絞り込む" onClose={onClose}>
@@ -229,20 +249,16 @@ function FilterSheet({ open, onClose, list, filters, idx, onChange, onClear }: {
       <Select
         label="撮った月"
         placeholder="指定しない"
-        options={months.map((m) => ({ value: m, label: ymLabel(m) }))}
+        options={facets.months.map((m) => ({ value: m.month, label: `${ymLabel(m.month)}（${m.count}）` }))}
         value={filters.ym ?? ''}
         onValue={(v) => onChange({ ym: v || undefined })}
       />
-      <Field label="タグ" hint={tags.data && tags.data.length === 0 ? 'タグはまだありません。チェキの情報でつけられます。' : undefined}>
-        {tags.data && tags.data.length > 0 ? (
-          <ChipGroup label="タグ" options={tagOpts} value={filters.tag ?? ''} onChange={(v) => onChange({ tag: v || undefined })} wrap />
-        ) : tags.data ? null : (
-          <p className={s.muted}>読み込み中…</p>
-        )}
+      <Field label="タグ" hint={facets.tags.length === 0 ? 'タグはまだありません。チェキの情報でつけられます。' : undefined}>
+        {facets.tags.length > 0 ? <ChipGroup label="タグ" options={tagOpts} value={filters.tag ?? ''} onChange={(v) => onChange({ tag: v || undefined })} wrap /> : null}
       </Field>
       <div className={s.sheetDone}>
         <Button block onClick={onClose}>
-          {`${count}枚を表示`}
+          {count.data === undefined ? '表示する' : `${count.data}枚を表示`}
         </Button>
         {(filters.member || filters.ym || filters.tag) && (
           <Button variant="text" block onClick={onClear}>
@@ -254,13 +270,18 @@ function FilterSheet({ open, onClose, list, filters, idx, onChange, onClear }: {
   );
 }
 
+/** 撮った日の活動名（改名の前なら前の名前） */
+function nameThen(c: Cheki, id: string, idx: DirectoryIndex): string | undefined {
+  const m = idx.member(id);
+  return m ? nameOn(m, c.takenOn) : undefined;
+}
 function captionFor(c: Cheki, idx: DirectoryIndex): string {
-  const names = c.memberIds.map((id) => idx.member(id)?.name.split(/\s+/).pop()).filter(Boolean);
+  const names = c.memberIds.map((id) => nameThen(c, id, idx)?.split(/\s+/).pop()).filter(Boolean);
   return names.join('・');
 }
 
 function Tile({ c, idx }: { c: Cheki; idx: DirectoryIndex }) {
-  const names = c.memberIds.map((id) => idx.member(id)?.name).filter(Boolean).join('・') || 'メンバー未設定';
+  const names = c.memberIds.map((id) => nameThen(c, id, idx)).filter(Boolean).join('・') || 'メンバー未設定';
   const label = `${formatDateDot(c.takenOn, false)} ${names} ${kindLabel(c.kind)}`;
   return (
     <Link to={`/cheki/${c.id}`} className={s.tile} aria-label={label}>
@@ -275,8 +296,8 @@ function Tile({ c, idx }: { c: Cheki; idx: DirectoryIndex }) {
   );
 }
 
-/** 月ごとの一覧 */
-function MonthGrid({ chekis, idx }: { chekis: Cheki[]; idx: DirectoryIndex }) {
+/** 月ごとの一覧（monthTotals があれば、見出しの枚数はその月の全部の枚数） */
+function MonthGrid({ chekis, idx, monthTotals }: { chekis: Cheki[]; idx: DirectoryIndex; monthTotals?: Map<string, number> }) {
   const months = useMemo(() => {
     const m = new Map<string, Cheki[]>();
     for (const c of chekis) {
@@ -293,7 +314,7 @@ function MonthGrid({ chekis, idx }: { chekis: Cheki[]; idx: DirectoryIndex }) {
             <span>
               <span className="num">{Number(ym.slice(0, 4))}</span>年<span className="num">{Number(ym.slice(5))}</span>月
             </span>
-            <small className="num">{items.length}枚</small>
+            <small className="num">{monthTotals?.get(ym) ?? items.length}枚</small>
           </h2>
           <div className={s.grid}>
             {items.map((c) => (
@@ -306,60 +327,73 @@ function MonthGrid({ chekis, idx }: { chekis: Cheki[]; idx: DirectoryIndex }) {
   );
 }
 
-/** メンバー別（メンバー未設定のチェキもまとめて出す）。見出しから、そのメンバーの全件の一覧へ */
-function MemberView({ chekis, idx, params }: { chekis: Cheki[]; idx: DirectoryIndex; params: URLSearchParams }) {
-  const groups = useMemo(() => {
-    const m = new Map<string, Cheki[]>();
-    for (const c of chekis) {
-      const ids = c.memberIds.length ? c.memberIds : [NONE];
-      for (const id of ids) m.set(id, [...(m.get(id) ?? []), c]);
-    }
-    // 未設定はいちばん下
-    return [...m.entries()].sort((a, b) => (a[0] === NONE ? 1 : b[0] === NONE ? -1 : b[1].length - a[1].length));
-  }, [chekis]);
+/**
+ * メンバー別（メンバー未設定のチェキもまとめて出す）。見出しから、そのメンバーの全件の一覧へ。
+ * メンバーごとに、先頭の数枚と枚数だけを読む（月・タグの絞り込みもそのまま使う）。
+ */
+function MemberView({ facets, filters, idx, params }: { facets: ChekiFacets; filters: Filters; idx: DirectoryIndex; params: URLSearchParams }) {
+  const ids = useMemo(() => [...facets.members.map((m) => m.memberId), ...(facets.noMember ? [NONE] : [])], [facets]);
+  const sections = useQuery(
+    async (r) => {
+      const rows = await Promise.all(
+        ids.map(async (id) => {
+          const q = toQuery({ ...filters, member: id });
+          const [items, total] = await Promise.all([r.cheki.list({ ...q, limit: STRIP_MAX }), r.cheki.count(q)]);
+          return { id, items, total };
+        }),
+      );
+      // 0枚のメンバーは出さない。未設定はいちばん下
+      return rows.filter((x) => x.total > 0).sort((a, b) => (a.id === NONE ? 1 : b.id === NONE ? -1 : b.total - a.total));
+    },
+    [ids.join(','), filters.ym, filters.tag],
+    ['cheki'],
+  );
   const hrefOf = (id: string) => {
     const next = new URLSearchParams(params);
     next.set('view', 'member');
     next.set('member', id);
     return `/cheki?${next.toString()}`;
   };
-  if (!groups.length) return <EmptyState title="条件に合うチェキはありません" />;
   return (
-    <div className={s.memberList}>
-      {groups.map(([id, items]) => {
-        const m = id === NONE ? undefined : idx.member(id);
-        const g = idx.group(m?.groupId);
-        const name = id === NONE ? 'メンバー未設定' : (m?.name ?? 'メンバー');
-        return (
-          <section key={id} aria-label={`${name}のチェキ`} className={s.memberSection}>
-            <div className={s.memberHeadWrap}>
-              <Link to={hrefOf(id)} className={s.memberHead} aria-label={`${name}のチェキを一覧で見る（${COUNT_LABEL.album} ${items.length}枚）`}>
-                {m ? <Swatch color={m.color.hex} size={14} /> : <span className={s.noneMark} aria-hidden />}
-                <span className={s.mhText}>
-                  <span className={s.mhName}>{name}</span>
-                  <span className={s.mhGroup}>{id === NONE ? 'あとで「編集する」からメンバーを選べます' : g?.name}</span>
-                </span>
-                <span className={`${s.mhCount} num`}>
-                  {items.length}
-                  <small>枚</small>
-                </span>
-                <Icon name="chevron" size={18} />
-              </Link>
-            </div>
-            <div className={s.strip}>
-              {items.slice(0, STRIP_MAX).map((c) => (
-                <Tile key={c.id} c={c} idx={idx} />
-              ))}
-              {items.length > STRIP_MAX && (
-                <Link to={hrefOf(id)} className={s.moreTile}>
-                  <span className="num">全{items.length}枚</span>を見る
-                  <Icon name="chevron" size={16} />
-                </Link>
-              )}
-            </div>
-          </section>
-        );
-      })}
-    </div>
+    <QueryView state={sections} what="チェキ" isEmpty={(l) => l.length === 0} empty={<EmptyState title="条件に合うチェキはありません" />}>
+      {(groups) => (
+        <div className={s.memberList}>
+          {groups.map(({ id, items, total }) => {
+            const m = id === NONE ? undefined : idx.member(id);
+            const g = idx.group(m?.groupId);
+            const name = id === NONE ? 'メンバー未設定' : (m?.name ?? 'メンバー');
+            return (
+              <section key={id} aria-label={`${name}のチェキ`} className={s.memberSection}>
+                <div className={s.memberHeadWrap}>
+                  <Link to={hrefOf(id)} className={s.memberHead} aria-label={`${name}のチェキを一覧で見る（${COUNT_LABEL.album} ${total}枚）`}>
+                    {m ? <Swatch color={m.color.hex} size={14} /> : <span className={s.noneMark} aria-hidden />}
+                    <span className={s.mhText}>
+                      <span className={s.mhName}>{name}</span>
+                      <span className={s.mhGroup}>{id === NONE ? 'あとで「編集する」からメンバーを選べます' : g?.name}</span>
+                    </span>
+                    <span className={`${s.mhCount} num`}>
+                      {total}
+                      <small>枚</small>
+                    </span>
+                    <Icon name="chevron" size={18} />
+                  </Link>
+                </div>
+                <div className={s.strip}>
+                  {items.map((c) => (
+                    <Tile key={c.id} c={c} idx={idx} />
+                  ))}
+                  {total > STRIP_MAX && (
+                    <Link to={hrefOf(id)} className={s.moreTile}>
+                      <span className="num">全{total}枚</span>を見る
+                      <Icon name="chevron" size={16} />
+                    </Link>
+                  )}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      )}
+    </QueryView>
   );
 }

@@ -1,13 +1,17 @@
-import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useMutation, useQuery } from '../data/RepositoryProvider';
 import { ThemeProvider } from '../design/ThemeProvider';
 import { DEFAULT_THEME, type AccentId, type ThemeSetting } from '../design/themes';
 import type { AppSettings } from '../domain/types';
 import { DEFAULT_SETTINGS } from '../domain/defaults';
+import { userMessage } from '../data/errors';
+import { useToast } from '../components';
 
 interface Ctx {
   settings: AppSettings;
   update: (patch: Partial<AppSettings>) => Promise<void>;
+  /** 設定を保存できなかったときの文（SettingsSaveError が知らせる） */
+  saveError: { message: string; at: number } | undefined;
 }
 const SettingsContext = createContext<Ctx | null>(null);
 
@@ -22,9 +26,15 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   }, [], ['oshi']);
   const save = useMutation((r, s: AppSettings) => r.user.saveSettings(s), ['settings']);
   const settings = data ?? DEFAULT_SETTINGS;
+  const [saveError, setSaveError] = useState<Ctx['saveError']>(undefined);
+  // 保存できなくても例外を外に投げない（設定の切り替えは await されないことが多いので）。知らせは SettingsSaveError が出す
   const update = useCallback(
     async (patch: Partial<AppSettings>) => {
-      await save.run({ ...settings, ...patch });
+      try {
+        await save.run({ ...settings, ...patch });
+      } catch (e) {
+        setSaveError({ message: userMessage(e, '設定を保存できませんでした。もう一度お試しください'), at: Date.now() });
+      }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [settings],
@@ -33,7 +43,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     () => ({ base: settings.theme.base ?? DEFAULT_THEME.base, accent: (settings.theme.accent as AccentId) ?? DEFAULT_THEME.accent }),
     [settings.theme.base, settings.theme.accent],
   );
-  const value = useMemo(() => ({ settings, update }), [settings, update]);
+  const value = useMemo(() => ({ settings, update, saveError }), [settings, update, saveError]);
   return (
     <SettingsContext.Provider value={value}>
       <ThemeProvider setting={theme} oshiColorName={mainColor} textSize={settings.textSize}>
@@ -41,6 +51,16 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       </ThemeProvider>
     </SettingsContext.Provider>
   );
+}
+
+/** 設定を保存できなかったことを知らせる（ToastProvider の中に置く） */
+export function SettingsSaveError() {
+  const { saveError } = useSettings();
+  const toast = useToast();
+  useEffect(() => {
+    if (saveError) toast(saveError.message);
+  }, [saveError, toast]);
+  return null;
 }
 
 export function useSettings(): Ctx {
