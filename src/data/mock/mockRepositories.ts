@@ -34,7 +34,8 @@ interface UserState {
 }
 
 function clone<T>(v: T): T {
-  return JSON.parse(JSON.stringify(v)) as T;
+  // undefined（削除などの戻り値）は JSON にできないのでそのまま返す
+  return v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T);
 }
 
 function sampleState(): UserState {

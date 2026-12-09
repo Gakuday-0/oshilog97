@@ -1,12 +1,63 @@
-import { Screen, Notice } from '../../components';
+import { useParams } from 'react-router';
+import { KeyValueList, List, ListRow, Loading, NotFound, OfficialLinks, Screen, Section } from '../../components';
+import { useQuery } from '../../data/RepositoryProvider';
+import { prefectureName } from '../../domain/area';
+import { formatDateDot } from '../../domain/date';
+import { useOpenLink } from '../../app/LinkOpener';
+import s from './Directory.module.css';
 
-/** 仮の画面（これから作る） */
 export function VenueDetailScreen() {
+  const { venueId = '' } = useParams();
+  const openLink = useOpenLink();
+  const { data, loading } = useQuery(
+    async (r) => {
+      const venue = await r.directory.getVenue(venueId);
+      if (!venue) return undefined;
+      const records = (await r.activity.listRecords()).filter((x) => x.venueId === venueId);
+      return { venue, records };
+    },
+    [venueId],
+  );
+  if (loading && !data) return <Screen title="ライブハウス" back><Loading /></Screen>;
+  if (!data) return <Screen title="ライブハウス" back><NotFound what="ライブハウス" /></Screen>;
+  const { venue: v, records } = data;
   return (
-    <Screen title="VenueDetailScreen" back>
-      <div style={{ padding: '0 var(--gutter)' }}>
-        <Notice title="この画面はまだ作っていません" />
+    <Screen title={v.name} back>
+      <div className={s.hero}>
+        <p className={s.overline}>ライブハウス・{prefectureName(v.prefectureId)}</p>
+        <h2 className={s.name}>{v.name}</h2>
+        <p className={s.kana}>{v.kana}</p>
+        <p className={s.desc}>{v.description}</p>
+        <div className={s.mapBox} role="note">
+          地図は未実装です
+          <br />
+          （地図サービスとの連携は今後検討）
+        </div>
       </div>
+      <Section title="基本情報" label="ACCESS">
+        <KeyValueList
+          items={[
+            { k: '所在地', v: v.address },
+            { k: 'アクセス', v: v.access },
+            { k: '収容人数', v: v.capacity ? <>約<span className="num">{v.capacity}</span>人</> : '不明' },
+          ]}
+        />
+        <p className={s.small}>公演の予定は載せていません（ライブ検索はこのアプリの対象外です）。</p>
+      </Section>
+      <Section title="公式リンク" label="OFFICIAL">
+        <OfficialLinks links={v.links} onOpen={(l) => openLink(l, v.name)} />
+      </Section>
+      <Section title="あなたの記録" label="MY LOG">
+        {records.length === 0 ? (
+          <p className={s.small}>この会場の参戦記録はまだありません。</p>
+        ) : (
+          <List label="この会場の参戦記録">
+            {records.map((r) => (
+              <ListRow key={r.id} to={`/activity/records/${r.id}`} overline={<span className="num">{formatDateDot(r.date)}</span>} title={r.title} />
+            ))}
+          </List>
+        )}
+      </Section>
     </Screen>
   );
 }

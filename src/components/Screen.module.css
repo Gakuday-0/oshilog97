@@ -21,6 +21,31 @@
 .header[data-scrolled] {
   border-bottom-color: var(--c-line);
 }
+/* タブの最初の画面の見出しは流す（iOS の大きな題と同じ考え方） */
+.header[data-root] {
+  position: relative;
+  z-index: 1;
+}
+.safeTop {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--sat);
+  background: var(--c-bg);
+  z-index: 40;
+}
+.stickyToolbar {
+  position: sticky;
+  top: var(--sat);
+  z-index: 20;
+  background: var(--c-bg);
+  padding: 0 var(--gutter) var(--sp-2);
+  border-bottom: var(--hairline) solid transparent;
+}
+.stickyToolbar[data-scrolled] {
+  border-bottom-color: var(--c-line);
+}
 .rootBar {
   display: flex;
   align-items: flex-end;
@@ -72,6 +97,9 @@
 }
 .rootBar .actions {
   margin-bottom: -6px;
+}
+.bar .actions {
+  margin-right: 0; /* .bar の左右の余白（gutter − 12px）でボタンの見た目の位置を合わせている */
 }
 .spacer {
   display: block;

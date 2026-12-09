@@ -45,7 +45,8 @@ export function Screen({ title, label, back, actions, toolbar, root, masthead, n
 
   return (
     <div className={s.screen} data-no-tabbar={noTabBar ? '' : undefined}>
-      <header className={s.header} data-scrolled={scrolled ? '' : undefined} data-root={root ? '' : undefined}>
+      {root && <div className={s.safeTop} aria-hidden />}
+      <header className={s.header} data-scrolled={scrolled && !root ? '' : undefined} data-root={root ? '' : undefined}>
         {root ? (
           <div className={s.rootBar}>
             <div className={s.rootTitle}>
@@ -71,8 +72,14 @@ export function Screen({ title, label, back, actions, toolbar, root, masthead, n
             <div className={s.actions}>{actions ?? <span className={s.spacer} />}</div>
           </div>
         )}
-        {toolbar && <div className={s.toolbar}>{toolbar}</div>}
+        {toolbar && !root && <div className={s.toolbar}>{toolbar}</div>}
       </header>
+      {/* タブの最初の画面：大きな題は流し、切り替え・検索だけを上に残す */}
+      {toolbar && root && (
+        <div className={s.stickyToolbar} data-scrolled={scrolled ? '' : undefined}>
+          {toolbar}
+        </div>
+      )}
       <main className={s.main}>{children}</main>
     </div>
   );

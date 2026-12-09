@@ -1,0 +1,43 @@
+.options {
+  border-top: var(--hairline) solid var(--c-line);
+}
+.option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: var(--sp-3) 0 var(--sp-3) var(--sp-4);
+  border: 0;
+  border-bottom: var(--hairline) solid var(--c-line);
+  background: none;
+  text-align: left;
+  color: var(--c-text);
+  position: relative;
+}
+.option::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: var(--sp-3);
+  bottom: var(--sp-3);
+  width: 4px;
+  background: var(--c-line);
+}
+.option[aria-checked='true']::before {
+  background: var(--c-accent);
+}
+.optLabel {
+  font-weight: 700;
+  font-size: var(--fs-body);
+}
+.option[aria-checked='true'] .optLabel::after {
+  content: '（いまの登録）';
+  font-weight: 500;
+  font-size: var(--fs-meta);
+  color: var(--c-text-2);
+}
+.optDesc {
+  font-size: var(--fs-meta);
+  color: var(--c-text-2);
+}

@@ -1,0 +1,115 @@
+.pad {
+  padding: 0 var(--gutter);
+}
+.note {
+  font-size: var(--fs-meta);
+  color: var(--c-text-3);
+  margin-top: var(--sp-4);
+}
+.article {
+  padding: var(--sp-2) var(--gutter) 0;
+}
+.kicker {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-meta);
+  font-weight: 700;
+  color: var(--c-text-2);
+  letter-spacing: 0.04em;
+}
+.title {
+  font-size: 23px;
+  font-weight: 800;
+  line-height: 1.45;
+  margin-top: var(--sp-2);
+  letter-spacing: 0.01em;
+}
+.lead {
+  font-size: var(--fs-body);
+  font-weight: 600;
+  line-height: 1.75;
+  margin-top: var(--sp-3);
+  padding-bottom: var(--sp-4);
+  border-bottom: var(--hairline) solid var(--c-line);
+}
+.body p {
+  font-size: 16px;
+  line-height: 1.9;
+  margin-top: var(--sp-4);
+  letter-spacing: 0.02em;
+}
+.byline {
+  font-size: var(--fs-meta);
+  color: var(--c-text-3);
+  margin-top: var(--sp-6);
+  text-align: right;
+}
+.hero {
+  width: calc(100% + var(--gutter) * 2);
+  margin: 0 calc(var(--gutter) * -1) var(--sp-4);
+  max-width: none;
+  aspect-ratio: 3 / 2;
+  object-fit: cover;
+}
+.chapters {
+  margin-top: var(--sp-2);
+}
+.chapter {
+  margin-top: var(--sp-6);
+}
+.chapterHead {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+  font-size: var(--fs-lead);
+  font-weight: 800;
+  border-top: var(--rule) solid var(--c-rule);
+  padding-top: var(--sp-2);
+}
+.chapterNo {
+  font-size: var(--fs-meta);
+  color: var(--c-accent-ink);
+  font-weight: 800;
+}
+.featureList {
+  padding: 0 var(--gutter);
+}
+.featureList li {
+  border-bottom: var(--hairline) solid var(--c-line);
+  padding: var(--sp-4) 0;
+}
+.featureItem {
+  display: block;
+}
+.featureItem img {
+  width: 100%;
+  aspect-ratio: 2 / 1;
+  object-fit: cover;
+  margin-bottom: var(--sp-2);
+}
+.featureTitle {
+  display: block;
+  font-size: 19px;
+  font-weight: 800;
+  line-height: 1.4;
+  margin-top: 2px;
+}
+.featureSub {
+  display: block;
+  font-size: var(--fs-sm);
+  color: var(--c-text-2);
+  line-height: 1.6;
+  margin-top: 2px;
+}
+.bdTrail {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.bdTrail .num {
+  font-weight: 700;
+  color: var(--c-text);
+  min-width: 3em;
+  text-align: right;
+}
