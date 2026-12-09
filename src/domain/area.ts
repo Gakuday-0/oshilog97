@@ -18,3 +18,10 @@ export const PREFECTURES: readonly Prefecture[] = [
 export function prefectureName(id: string | undefined): string {
   return PREFECTURES.find((p) => p.id === id)?.name ?? '—';
 }
+
+export function regionOf(id: string | undefined): Region {
+  return REGIONS.find((r) => r.id === id) ?? REGIONS[0]!;
+}
+export function prefecturesOf(regionId: string): Prefecture[] {
+  return PREFECTURES.filter((p) => p.regionId === regionId);
+}

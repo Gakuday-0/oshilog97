@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Button } from './Button';
 import { Icon, type IconName } from './Icon';
 import s from './Feedback.module.css';
 
@@ -51,4 +52,52 @@ export function Loading() {
 
 export function NotFound({ what }: { what: string }) {
   return <EmptyState title={`${what}が見つかりません`} body="削除されたか、URLがまちがっている可能性があります。" />;
+}
+
+/** 読み込みに失敗したとき（空の表示と区別する）。もう一度読むボタンつき */
+export function ErrorState({ what = 'データ', error, onRetry }: { what?: string; error?: Error; onRetry?: () => void }) {
+  return (
+    <EmptyState
+      icon="info"
+      title={`${what}を読み込めませんでした`}
+      body={
+        <>
+          通信の状態を確かめて、もう一度お試しください。
+          {error?.message ? <span className={s.errorDetail}>（{error.message}）</span> : null}
+        </>
+      }
+      action={
+        onRetry ? (
+          <Button variant="secondary" icon="rotate" onClick={onRetry}>
+            もう一度読み込む
+          </Button>
+        ) : undefined
+      }
+    />
+  );
+}
+
+/**
+ * 読み込み中・失敗・空・中身を出し分ける共通の部品。
+ * 失敗と「0件」を同じ見た目にしない。
+ */
+export function QueryView<T>({
+  state,
+  what,
+  isEmpty,
+  empty,
+  children,
+}: {
+  state: { data: T | undefined; loading: boolean; error: Error | undefined; reload?: () => void };
+  what?: string;
+  isEmpty?: (d: T) => boolean;
+  empty?: ReactNode;
+  children: (data: T) => ReactNode;
+}) {
+  if (state.data === undefined) {
+    if (state.error) return <ErrorState what={what} error={state.error} onRetry={state.reload} />;
+    return <Loading />;
+  }
+  if (isEmpty?.(state.data)) return <>{empty ?? null}</>;
+  return <>{children(state.data)}</>;
 }

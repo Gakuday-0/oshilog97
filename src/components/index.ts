@@ -11,9 +11,10 @@ export { Field, TextInput, YenInput, Stepper, Select, TextArea, FormBody, FormGr
 export { ToggleRow } from './Toggle';
 export { Sheet } from './Sheet';
 export { ToastProvider, useToast } from './Toast';
-export { EmptyState, Badge, Notice, Loading, NotFound } from './Feedback';
+export { EmptyState, Badge, Notice, Loading, NotFound, ErrorState, QueryView } from './Feedback';
+export { useLeaveGuard } from './LeaveGuard';
 export { Stat, StatGrid, KeyValueList, OfficialLinks, BarChart, ShareBars, linkLabel } from './DataDisplay';
 export { Calendar, type DayMark } from './Calendar';
-export { ChekiFrame, chekiSrc } from './ChekiFrame';
+export { ChekiFrame, placeholderSrc } from './ChekiFrame';
 export { Icon, type IconName } from './Icon';
 export { Phrase } from './Phrase';

@@ -1,25 +1,29 @@
-import { useEffect, useRef } from 'react';
 import { Outlet, ScrollRestoration, useLocation, useMatches, useNavigate } from 'react-router';
 import { Icon } from '../components';
-import { TABS, tabOfPath, type TabId } from './routes';
+import { TABS, tabOfPath, type TabId } from './tabs';
+import { TabNavProvider, useTabNav } from './TabNav';
 import s from './AppShell.module.css';
 
 interface Handle {
   hideTabBar?: boolean;
 }
 
-/** 画面の外枠：本文＋下のタブ。タブごとに最後に見ていた画面を覚えておき、戻ったときに続きから出す */
+/** 画面の外枠：本文＋下のタブ。タブごとに画面の積み重ねを覚えておき、戻ったときに続きから出す */
 export function AppShell() {
+  return (
+    <TabNavProvider>
+      <Shell />
+    </TabNavProvider>
+  );
+}
+
+function Shell() {
   const location = useLocation();
   const navigate = useNavigate();
   const matches = useMatches();
+  const nav = useTabNav()!;
   const hideTabBar = matches.some((m) => (m.handle as Handle | undefined)?.hideTabBar);
   const current = tabOfPath(location.pathname);
-  const last = useRef<Partial<Record<TabId, string>>>({});
-
-  useEffect(() => {
-    last.current[current] = location.pathname + location.search;
-  }, [current, location.pathname, location.search]);
 
   const onTab = (id: TabId, root: string) => {
     if (id === current) {
@@ -28,7 +32,8 @@ export function AppShell() {
       else window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
-    navigate(last.current[id] ?? root);
+    nav.markTabSwitch();
+    navigate(nav.lastOf(id) ?? root);
   };
 
   return (

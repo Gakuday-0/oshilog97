@@ -40,7 +40,7 @@
   background: var(--c-accent);
 }
 .label {
-  font-size: 10.5px;
+  font-size: calc(11px * var(--scale));
   font-weight: 600;
   line-height: 1.2;
   letter-spacing: 0.02em;

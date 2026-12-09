@@ -4,6 +4,8 @@
  * - tests/e2e と docs/画面一覧 もこの表の path / sample を使う
  */
 import type { ComponentType } from 'react';
+import type { TabId } from './tabs';
+export { TABS, tabOfPath, type TabId } from './tabs';
 import { HomeScreen } from '../features/home/HomeScreen';
 import { NewsListScreen } from '../features/home/NewsListScreen';
 import { NewsDetailScreen } from '../features/home/NewsDetailScreen';
@@ -36,8 +38,6 @@ import { MembershipScreen } from '../features/mypage/MembershipScreen';
 import { SettingsScreen } from '../features/mypage/SettingsScreen';
 import { AboutScreen } from '../features/mypage/AboutScreen';
 
-export type TabId = 'home' | 'directory' | 'cheki' | 'activity' | 'mypage';
-
 export interface RouteDef {
   path: string;
   title: string;
@@ -48,14 +48,6 @@ export interface RouteDef {
   /** 確認用の具体的な URL（:id を仮データの ID にしたもの） */
   sample?: string;
 }
-
-export const TABS: { id: TabId; label: string; path: string; icon: 'home' | 'book' | 'cheki' | 'log' | 'user' }[] = [
-  { id: 'home', label: 'ホーム', path: '/', icon: 'home' },
-  { id: 'directory', label: '名鑑', path: '/directory', icon: 'book' },
-  { id: 'cheki', label: 'チェキ', path: '/cheki', icon: 'cheki' },
-  { id: 'activity', label: '推し活', path: '/activity', icon: 'log' },
-  { id: 'mypage', label: 'マイページ', path: '/mypage', icon: 'user' },
-];
 
 export const ROUTES: RouteDef[] = [
   // ホーム
@@ -77,16 +69,16 @@ export const ROUTES: RouteDef[] = [
   { path: '/cheki/new/edit', title: '画像の編集', tab: 'cheki', Component: ChekiEditScreen, hideTabBar: true },
   { path: '/cheki/new/info', title: 'チェキの情報', tab: 'cheki', Component: ChekiInfoFormScreen, hideTabBar: true },
   { path: '/cheki/:chekiId', title: 'チェキ', tab: 'cheki', Component: ChekiDetailScreen, sample: '/cheki/c01' },
-  { path: '/cheki/:chekiId/edit', title: 'チェキの情報を直す', tab: 'cheki', Component: ChekiInfoFormScreen, hideTabBar: true, sample: '/cheki/c01/edit' },
+  { path: '/cheki/:chekiId/edit', title: 'チェキの情報を編集', tab: 'cheki', Component: ChekiInfoFormScreen, hideTabBar: true, sample: '/cheki/c01/edit' },
   { path: '/cheki/:chekiId/share', title: '共有', tab: 'cheki', Component: ChekiShareScreen, hideTabBar: true, sample: '/cheki/c01/share' },
   // 推し活
   { path: '/activity', title: '推し活', tab: 'activity', Component: ActivityScreen },
   { path: '/activity/records/new', title: '参戦を記録', tab: 'activity', Component: RecordFormScreen, hideTabBar: true },
   { path: '/activity/records/:recordId', title: '参戦記録', tab: 'activity', Component: RecordDetailScreen, sample: '/activity/records/r22' },
-  { path: '/activity/records/:recordId/edit', title: '参戦記録を直す', tab: 'activity', Component: RecordFormScreen, hideTabBar: true, sample: '/activity/records/r22/edit' },
+  { path: '/activity/records/:recordId/edit', title: '参戦記録を編集', tab: 'activity', Component: RecordFormScreen, hideTabBar: true, sample: '/activity/records/r22/edit' },
   { path: '/activity/expenses', title: '支出管理', tab: 'activity', Component: ExpenseListScreen },
   { path: '/activity/expenses/new', title: '支出を記録', tab: 'activity', Component: ExpenseFormScreen, hideTabBar: true },
-  { path: '/activity/expenses/:expenseId/edit', title: '支出を直す', tab: 'activity', Component: ExpenseFormScreen, hideTabBar: true, sample: '/activity/expenses/e07/edit' },
+  { path: '/activity/expenses/:expenseId/edit', title: '支出を編集', tab: 'activity', Component: ExpenseFormScreen, hideTabBar: true, sample: '/activity/expenses/e07/edit' },
   // マイページ
   { path: '/mypage', title: 'マイページ', tab: 'mypage', Component: MyPageScreen },
   { path: '/mypage/profile', title: 'プロフィール', tab: 'mypage', Component: ProfileScreen },
@@ -98,12 +90,3 @@ export const ROUTES: RouteDef[] = [
   { path: '/mypage/settings', title: '各種設定', tab: 'mypage', Component: SettingsScreen },
   { path: '/mypage/about', title: 'このアプリについて', tab: 'mypage', Component: AboutScreen },
 ];
-
-export function tabOfPath(pathname: string): TabId {
-  const seg = pathname.split('/')[1] ?? '';
-  if (seg === 'directory') return 'directory';
-  if (seg === 'cheki') return 'cheki';
-  if (seg === 'activity') return 'activity';
-  if (seg === 'mypage') return 'mypage';
-  return 'home';
-}

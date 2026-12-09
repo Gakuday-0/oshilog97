@@ -77,3 +77,9 @@
   font-size: var(--fs-sm);
   color: var(--c-text-3);
 }
+.errorDetail {
+  display: block;
+  margin-top: var(--sp-1);
+  font-size: var(--fs-meta);
+  color: var(--c-text-3);
+}

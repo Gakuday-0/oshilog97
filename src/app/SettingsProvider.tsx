@@ -13,14 +13,14 @@ const SettingsContext = createContext<Ctx | null>(null);
 
 /** 設定を読み込み、テーマを当てる。最推しのメンバーカラーも「推しカラー」のテーマのために読む */
 export function SettingsProvider({ children }: { children: ReactNode }) {
-  const { data } = useQuery((r) => r.user.getSettings(), []);
+  const { data } = useQuery((r) => r.user.getSettings(), [], ['settings']);
   const { data: mainColor } = useQuery(async (r) => {
     const list = await r.oshi.list();
     const main = list.find((o) => o.level === 'main' && o.targetType === 'member');
     if (!main) return undefined;
     return (await r.directory.getMember(main.targetId))?.color.name;
-  }, []);
-  const save = useMutation((r, s: AppSettings) => r.user.saveSettings(s));
+  }, [], ['oshi']);
+  const save = useMutation((r, s: AppSettings) => r.user.saveSettings(s), ['settings']);
   const settings = data ?? DEFAULT_SETTINGS;
   const update = useCallback(
     async (patch: Partial<AppSettings>) => {

@@ -1,21 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { monthlySeries, recordTotalYen, summarize, toExpenseLines, upcomingBirthdays, yearRange } from '../../src/domain/aggregate';
+import { monthlySeries, overlapsRecord, recordTotalYen, summarize, toExpenseLines, upcomingBirthdays, yearRange } from '../../src/domain/aggregate';
+import { groupOn, isCurrentMemberOf, memberGroupIds, wasMemberOf } from '../../src/domain/member';
 import { monthMatrix, daysUntilBirthday } from '../../src/domain/date';
 import { kanaRow, normalizeForSearch } from '../../src/domain/format';
-import type { AttendanceRecord, Expense, Member } from '../../src/domain/types';
-import { SAMPLE_EXPENSES, SAMPLE_RECORDS } from '../../src/data/mock/seedUser';
+import type { AttendanceRecord, Cheki, Expense, Member } from '../../src/domain/types';
+import { SAMPLE_CHEKIS, SAMPLE_EXPENSES, SAMPLE_RECORDS } from '../../src/data/mock/seedUser';
 
 const rec = (p: Partial<AttendanceRecord>): AttendanceRecord => ({
-  id: 'r', date: '2026-01-10', title: 't', groupIds: [], memberIds: [], ticketYen: 0, chekiCount: 0, chekiYen: 0, goodsYen: 0, transportYen: 0, otherYen: 0, memo: '', createdAt: '', ...p,
+  id: 'r', date: '2026-01-10', title: 't', groupIds: [], memberIds: [], ticketYen: 0, chekiCount: 0, chekiByMember: [], chekiYen: 0, goodsYen: 0, transportYen: 0, otherYen: 0, memo: '', createdAt: '', ...p,
 });
 const exp = (p: Partial<Expense>): Expense => ({ id: 'e', date: '2026-01-10', category: 'online', title: 't', amountYen: 0, memo: '', createdAt: '', ...p });
+const ck = (p: Partial<Cheki>): Cheki => ({ id: 'c', imageKey: 'img_c', memberIds: [], takenOn: '2026-01-10', eventName: '', kind: 'solo', memo: '', tags: [], createdAt: '', ...p });
 
 describe('集計', () => {
   it('参戦記録の金額は5つの分類の合計', () => {
     expect(recordTotalYen(rec({ ticketYen: 3000, chekiYen: 4500, goodsYen: 2000, transportYen: 840, otherYen: 600 }))).toBe(10940);
   });
   it('期間の集計：回数・チェキ枚数・分類ごとの金額・合計', () => {
-    const rs = [rec({ id: 'a', date: '2026-01-05', ticketYen: 2500, chekiCount: 3, chekiYen: 4500, groupIds: ['g1'], memberIds: ['m1'] }), rec({ id: 'b', date: '2026-02-01', ticketYen: 9999 })];
+    const rs = [rec({ id: 'a', date: '2026-01-05', ticketYen: 2500, chekiCount: 3, chekiByMember: [{ memberId: 'm1', count: 3 }], chekiYen: 4500, groupIds: ['g1'], memberIds: ['m1'] }), rec({ id: 'b', date: '2026-02-01', ticketYen: 9999 })];
     const es = [exp({ id: 'x', date: '2026-01-20', category: 'gift', amountYen: 3000 })];
     const s = summarize(rs, es, '2026-01-01', '2026-01-31');
     expect(s.attendanceCount).toBe(1);
@@ -26,13 +28,49 @@ describe('集計', () => {
     expect(s.totalYen).toBe(10000);
     expect(s.attendanceByGroup).toEqual([{ groupId: 'g1', count: 1 }]);
     expect(s.chekiByMember).toEqual([{ memberId: 'm1', count: 3 }]);
+    expect(s.chekiUnassigned).toBe(0);
+  });
+  it('2人を推した日：メンバー別の枚数どおりに数え、先頭の人にまとめない', () => {
+    const r = rec({ chekiCount: 5, memberIds: ['m1', 'm2'], chekiByMember: [{ memberId: 'm1', count: 3 }, { memberId: 'm2', count: 2 }] });
+    const s = summarize([r], [], '2026-01-01', '2026-01-31');
+    expect(s.chekiByMember).toEqual([{ memberId: 'm1', count: 3 }, { memberId: 'm2', count: 2 }]);
+  });
+  it('メンバー別の枚数が合計より少ない分は「メンバー未設定」', () => {
+    const r = rec({ chekiCount: 5, memberIds: ['m1', 'm2'], chekiByMember: [{ memberId: 'm1', count: 2 }] });
+    const s = summarize([r], [], '2026-01-01', '2026-01-31');
+    expect(s.chekiCount).toBe(5);
+    expect(s.chekiByMember).toEqual([{ memberId: 'm1', count: 2 }]);
+    expect(s.chekiUnassigned).toBe(3);
+  });
+  it('チェキの画像：記録につないだものは金額を足さない。つながっていないものは枚数と金額に入る', () => {
+    const r = rec({ id: 'a', chekiCount: 2, chekiYen: 3000, chekiByMember: [{ memberId: 'm1', count: 2 }] });
+    const linked = ck({ id: 'c1', recordId: 'a', memberIds: ['m1'], priceYen: 1500 });
+    const loose = ck({ id: 'c2', memberIds: ['m2'], priceYen: 1000, eventName: 'オンライン' });
+    const s = summarize([r], [], '2026-01-01', '2026-01-31', [linked, loose]);
+    expect(s.byCategory.cheki).toBe(4000); // 記録の 3000 ＋ つながっていない 1000（つないだ 1500 は足さない）
+    expect(s.chekiCount).toBe(3);
+    expect(s.albumCount).toBe(2);
+    expect(s.chekiByMember).toEqual([{ memberId: 'm1', count: 2 }, { memberId: 'm2', count: 1 }]);
+  });
+  it('記録につないだ画像が記録の枚数より多ければ、画像の数を撮った枚数にする', () => {
+    const r = rec({ id: 'a', chekiCount: 1, chekiByMember: [{ memberId: 'm1', count: 1 }] });
+    const s = summarize([r], [], '2026-01-01', '2026-01-31', [ck({ id: 'c1', recordId: 'a' }), ck({ id: 'c2', recordId: 'a' })]);
+    expect(s.chekiCount).toBe(2);
+    expect(s.chekiUnassigned).toBe(1);
+  });
+  it('同じ日の記録と重なりそうな支出を見つける', () => {
+    const rs = [rec({ id: 'a', date: '2026-01-05', chekiYen: 3000 })];
+    expect(overlapsRecord(rs, '2026-01-05', 'cheki')?.id).toBe('a');
+    expect(overlapsRecord(rs, '2026-01-05', 'online')).toBeUndefined();
+    expect(overlapsRecord(rs, '2026-01-06', 'cheki')).toBeUndefined();
   });
   it('月ごとの合計を足すと、その年の合計と同じ（見本データ）', () => {
-    const series = monthlySeries(SAMPLE_RECORDS, SAMPLE_EXPENSES, 2026);
+    const series = monthlySeries(SAMPLE_RECORDS, SAMPLE_EXPENSES, 2026, SAMPLE_CHEKIS);
     const [from, to] = yearRange(2026);
-    const year = summarize(SAMPLE_RECORDS, SAMPLE_EXPENSES, from, to);
+    const year = summarize(SAMPLE_RECORDS, SAMPLE_EXPENSES, from, to, SAMPLE_CHEKIS);
     expect(series.reduce((a, m) => a + m.totalYen, 0)).toBe(year.totalYen);
     expect(series.reduce((a, m) => a + m.attendanceCount, 0)).toBe(year.attendanceCount);
+    expect(series.reduce((a, m) => a + m.chekiCount, 0)).toBe(year.chekiCount);
     expect(series).toHaveLength(12);
   });
   it('支出の行：0円の分類は行にしない・新しい順', () => {
@@ -43,7 +81,7 @@ describe('集計', () => {
 
 describe('誕生日', () => {
   const m = (id: string, month: number, day: number, status: Member['status'] = 'active'): Member => ({
-    id, groupId: 'g', name: id, kana: id, birthday: { month, day }, color: { name: '赤', hex: '#f00' }, status, profile: '', links: [],
+    id, groupId: 'g', affiliations: [{ groupId: 'g', role: 'member' }], name: id, kana: id, birthday: { month, day }, color: { name: '赤', hex: '#f00' }, status, profile: '', links: [],
   });
   it('年をまたぐ：12月から見た1月の誕生日', () => {
     expect(daysUntilBirthday('2026-12-30', 1, 2)).toBe(3);
@@ -52,6 +90,28 @@ describe('誕生日', () => {
   it('近い順・卒業したメンバーは除く', () => {
     const list = upcomingBirthdays([m('a', 12, 20), m('b', 12, 10), m('c', 12, 11, 'graduated'), m('d', 3, 1)], '2026-12-09', 31);
     expect(list.map((x) => x.member.id)).toEqual(['b', 'a']);
+  });
+});
+
+describe('所属の履歴', () => {
+  const m: Member = {
+    id: 'x', groupId: 'g2', name: 'x', kana: 'x', color: { name: '赤', hex: '#f00' }, status: 'active', profile: '', links: [],
+    affiliations: [
+      { groupId: 'g1', role: 'member', from: '2023-01-01', to: '2024-12-31', endReason: 'transferred' },
+      { groupId: 'g2', role: 'member', from: '2025-01-01' },
+      { groupId: 'g3', role: 'concurrent', from: '2025-06-01' },
+    ],
+  };
+  it('移籍した人：前のグループは「所属したことがある」、いまは新しいグループと兼任先', () => {
+    expect(isCurrentMemberOf(m, 'g1')).toBe(false);
+    expect(wasMemberOf(m, 'g1')).toBe(true);
+    expect(isCurrentMemberOf(m, 'g2')).toBe(true);
+    expect(isCurrentMemberOf(m, 'g3')).toBe(true);
+    expect(memberGroupIds(m)).toEqual(['g2', 'g3', 'g1']);
+  });
+  it('記録の日付から当時のグループを引く', () => {
+    expect(groupOn(m, '2024-06-01')).toBe('g1');
+    expect(groupOn(m, '2025-03-01')).toBe('g2');
   });
 });
 

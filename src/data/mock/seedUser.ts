@@ -36,8 +36,17 @@ const ROWS: R[] = [
   ['r22', '2026-12-06', '冬の対バン「White Signal」', 'v4', ['g1', 'g2', 'g4'], ['m101'], 3000, 4, 6000, 0, 840, 600],
 ];
 
+/** 2人以上を推した日のメンバー別の枚数（それ以外は推したメンバー1人に全部） */
+const SPLIT: Record<string, { memberId: string; count: number }[]> = {
+  r19: [
+    { memberId: 'm101', count: 3 },
+    { memberId: 'm203', count: 2 },
+  ],
+};
+
 export const SAMPLE_RECORDS: AttendanceRecord[] = ROWS.map(([id, date, title, venueId, groupIds, memberIds, ticketYen, chekiCount, chekiYen, goodsYen, transportYen, drink, memo]) => ({
   id, date, title, venueId, groupIds, memberIds, ticketYen, chekiCount, chekiYen, goodsYen, transportYen,
+  chekiByMember: SPLIT[id] ?? (memberIds.length === 1 && chekiCount > 0 ? [{ memberId: memberIds[0]!, count: chekiCount }] : []),
   otherYen: drink,
   memo: memo ? `${memo}（ドリンク代 ¥${drink} は「その他」）` : `ドリンク代 ¥${drink} は「その他」`,
   createdAt: `${date}T23:00:00+09:00`,
@@ -74,7 +83,7 @@ export const SAMPLE_CHEKIS: Cheki[] = CK_ROWS.map(([id, recordId, memberIds, kin
   const r = RECORD_BY_ID.get(recordId)!;
   return {
     id,
-    image: `placeholder:${id}`,
+    imageKey: `placeholder:${id}`,
     memberIds,
     groupId: undefined,
     takenOn: r.date,
@@ -96,6 +105,7 @@ export const SAMPLE_PROFILE: UserProfile = {
   prefectureId: 'aichi',
   otakuSince: '2023-06-01',
   avatarColor: '#2A55D4',
+  isSample: true,
 };
 
 export const EMPTY_PROFILE: UserProfile = {

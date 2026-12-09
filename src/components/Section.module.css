@@ -9,9 +9,12 @@
   align-items: baseline;
   justify-content: space-between;
   gap: var(--sp-3);
-  border-top: var(--rule) solid var(--c-rule);
+  border-top: var(--hairline) solid var(--c-rule);
   padding-top: var(--sp-2);
   margin-bottom: var(--sp-1);
+}
+.section[data-major] > .head {
+  border-top-width: var(--rule);
 }
 .title {
   font-size: var(--fs-lead);

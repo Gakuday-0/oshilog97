@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { Icon } from './Icon';
+import { useTabNav } from '../app/TabNav';
 import s from './Screen.module.css';
 
 interface Props {
@@ -8,7 +9,7 @@ interface Props {
   title: string;
   /** 題の上に出す英字の小見出し（タブの最初の画面だけ） */
   label?: string;
-  /** 戻るボタン。true なら1つ前に戻る。文字列ならその場所へ */
+  /** 戻るボタン。true ならこのタブの1つ前の画面へ。文字列は、1つ前が無いときの戻り先 */
   back?: boolean | string;
   /** 右上の操作（アイコンのボタンなど） */
   actions?: ReactNode;
@@ -37,9 +38,11 @@ export function Screen({ title, label, back, actions, toolbar, root, masthead, n
     document.title = root ? '推しLOG97' : `${title}｜推しLOG97`;
   }, [title, root]);
 
+  const tabNav = useTabNav();
   const onBack = () => {
-    if (typeof back === 'string') navigate(back);
-    else if (window.history.state && (window.history.state as { idx?: number }).idx) navigate(-1);
+    // タブごとの積み重ねで戻る（別のタブに飛ばない）。文字列の back は、積み重ねが無いときの戻り先
+    if (tabNav) tabNav.back(typeof back === 'string' ? back : undefined);
+    else if (typeof back === 'string') navigate(back);
     else navigate('/');
   };
 

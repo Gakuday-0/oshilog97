@@ -40,3 +40,6 @@
 .frame[data-size='sm'] .caption {
   font-size: 9px;
 }
+.window[data-loading] {
+  background: var(--c-surface);
+}

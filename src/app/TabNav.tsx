@@ -1,0 +1,94 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useLocation, useNavigate, useNavigationType } from 'react-router';
+import { TABS, tabOfPath, type TabId } from './tabs';
+
+/**
+ * タブごとの画面の積み重ね（スタック）。
+ * ブラウザーの履歴はタブをまたいで1本につながるので、画面の「戻る」はこれを見て、
+ * いまのタブの1つ前の画面（なければ来た画面・タブの最初の画面）へ戻す。
+ * 別のタブに移って戻ってきたあとでも、「戻る」で別のタブに飛ばない。
+ */
+interface Entry {
+  path: string;
+  /** ほかのタブから来た画面なら、来た場所 */
+  origin?: string;
+}
+interface Ctx {
+  back: (fallback?: string) => void;
+  /** タブの切り替え（下のタブから）。スタックは変えない */
+  markTabSwitch: () => void;
+  /** いまのタブの最後の画面（タブに戻ったときに出す） */
+  lastOf: (tab: TabId) => string | undefined;
+}
+const TabNavContext = createContext<Ctx | null>(null);
+
+const rootOf = (tab: TabId) => TABS.find((t) => t.id === tab)?.path ?? '/';
+const historyIdx = () => (window.history.state as { idx?: number } | null)?.idx ?? 0;
+
+export function TabNavProvider({ children }: { children: ReactNode }) {
+  const location = useLocation();
+  const navType = useNavigationType();
+  const navigate = useNavigate();
+  const here = location.pathname + location.search;
+  const stacks = useRef<Partial<Record<TabId, Entry[]>>>({});
+  /** ブラウザーの履歴の位置 → その場所（navigate(-1) で行ける先を知るため） */
+  const byIdx = useRef(new Map<number, string>());
+  const prev = useRef<string | undefined>(undefined);
+  const tabSwitch = useRef(false);
+
+  useEffect(() => {
+    const tab = tabOfPath(location.pathname);
+    const stack = (stacks.current[tab] ??= []);
+    const from = prev.current;
+    const fromTab = from ? tabOfPath(from.split('?')[0]!) : undefined;
+    const at = stack.findIndex((e) => e.path === here);
+    if (tabSwitch.current) {
+      // 下のタブで切り替えた：スタックはそのまま（初めてなら最初の画面）
+      if (at < 0) stack.push({ path: here });
+    } else if (navType === 'POP') {
+      // 戻る・進む（端末の戻るボタン）：その画面までスタックを戻す
+      if (at >= 0) stack.splice(at + 1);
+      else stack.push({ path: here });
+    } else if (navType === 'REPLACE') {
+      if (stack.length) stack[stack.length - 1] = { ...stack[stack.length - 1]!, path: here };
+      else stack.push({ path: here });
+    } else if (from && fromTab !== tab) {
+      // ほかのタブの画面から開いた（ホーム → メンバーなど）：来た場所を覚える
+      stacks.current[tab] = [{ path: here, origin: from }];
+    } else if (at >= 0) {
+      stack.splice(at + 1);
+    } else {
+      stack.push({ path: here });
+    }
+    tabSwitch.current = false;
+    byIdx.current.set(historyIdx(), here);
+    prev.current = here;
+  }, [here, location.pathname, navType]);
+
+  const back = useCallback(
+    (fallback?: string) => {
+      const tab = tabOfPath(location.pathname);
+      const stack = stacks.current[tab] ?? [];
+      const at = stack.findIndex((e) => e.path === here);
+      const parent = at > 0 ? stack[at - 1]!.path : stack[Math.max(at, 0)]?.origin;
+      const target = parent ?? fallback ?? rootOf(tab);
+      if (byIdx.current.get(historyIdx() - 1) === target) navigate(-1);
+      else navigate(target, { replace: true });
+    },
+    [here, location.pathname, navigate],
+  );
+  const markTabSwitch = useCallback(() => {
+    tabSwitch.current = true;
+  }, []);
+  const lastOf = useCallback((tab: TabId) => {
+    const s = stacks.current[tab];
+    return s?.length ? s[s.length - 1]!.path : undefined;
+  }, []);
+  const value = useMemo(() => ({ back, markTabSwitch, lastOf }), [back, markTabSwitch, lastOf]);
+  return <TabNavContext.Provider value={value}>{children}</TabNavContext.Provider>;
+}
+
+/** 画面の「戻る」。AppShell の外（エラーの画面など）では null */
+export function useTabNav(): Ctx | null {
+  return useContext(TabNavContext);
+}

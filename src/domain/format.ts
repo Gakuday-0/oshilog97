@@ -20,6 +20,8 @@ const ROWS: [string, string][] = [
   ['ら', 'らりるれろ'],
   ['わ', 'わをん'],
 ];
+/** 索引に並べる行（この順） */
+export const KANA_ROWS: readonly string[] = [...ROWS.map(([r]) => r), 'A–Z', '他'];
 export function kanaRow(kana: string): string {
   const c = toHiragana(kana.trim().charAt(0));
   for (const [row, chars] of ROWS) if (chars.includes(c)) return row;
