@@ -3,7 +3,7 @@ import { useMutation, useQuery } from '../data/RepositoryProvider';
 import { ThemeProvider } from '../design/ThemeProvider';
 import { DEFAULT_THEME, type AccentId, type ThemeSetting } from '../design/themes';
 import type { AppSettings } from '../domain/types';
-import { DEFAULT_SETTINGS } from '../data/mock/seedUser';
+import { DEFAULT_SETTINGS } from '../domain/defaults';
 
 interface Ctx {
   settings: AppSettings;

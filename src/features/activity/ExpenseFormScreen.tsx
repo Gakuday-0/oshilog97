@@ -90,7 +90,8 @@ function ExpenseForm({ expenseId, initial }: { expenseId?: string; initial: NewE
     try {
       await save.run({ ...v, title: v.title.trim() });
       toast(expenseId ? '支出を直しました' : '支出を記録しました');
-      navigate(-1);
+      // 記録した月の支出管理へ（入力画面は履歴に残さない）
+      navigate(`/activity/expenses?ym=${v.date.slice(0, 7)}`, { replace: true });
     } catch (err) {
       toast(err instanceof Error ? err.message : '保存できませんでした');
     }

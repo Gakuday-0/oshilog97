@@ -1,5 +1,5 @@
 /** ユーザーの記録の見本（推し登録・参戦記録・支出・チェキ・プロフィール・設定） */
-import type { AppSettings, AttendanceRecord, Cheki, ChekiKind, Expense, OshiEntry, UserProfile } from '../../domain/types';
+import type { AttendanceRecord, Cheki, ChekiKind, Expense, OshiEntry, UserProfile } from '../../domain/types';
 
 const T = '2026-12-01T00:00:00+09:00';
 
@@ -105,10 +105,4 @@ export const EMPTY_PROFILE: UserProfile = {
   avatarColor: '#111111',
 };
 
-export const DEFAULT_SETTINGS: AppSettings = {
-  theme: { base: 'light', accent: 'mono' },
-  textSize: 'standard',
-  weekStart: 'sun',
-  notifications: { birthday: true, news: true, feature: false, recordReminder: false, reminderTime: '21:00' },
-  defaultPrefectureId: 'all',
-};
+export { DEFAULT_SETTINGS } from '../../domain/defaults';

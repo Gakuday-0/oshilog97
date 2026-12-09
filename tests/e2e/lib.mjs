@@ -27,15 +27,19 @@ export function routeList() {
 
 /** dist/ を vite preview で配る（なければ npm run build を先に） */
 export async function startPreview(port = 4173) {
-  const proc = spawn('npx', ['vite', 'preview', '--port', String(port), '--strictPort'], { cwd: ROOT, stdio: 'ignore' });
+  // vite 本体を直接起動し、終わったら確実に止める（npx 経由だと子のプロセスが残る）
+  const vite = path.join(ROOT, 'node_modules/vite/bin/vite.js');
+  const proc = spawn(process.execPath, [vite, 'preview', '--port', String(port), '--strictPort', '--bypass-lock'], { cwd: ROOT, stdio: 'ignore' });
+  const stop = () => proc.kill('SIGTERM');
+  process.on('exit', stop);
   for (let i = 0; i < 40; i++) {
     try {
       const r = await fetch(`http://localhost:${port}/`);
-      if (r.ok) return { base: `http://localhost:${port}`, stop: () => proc.kill() };
+      if (r.ok) return { base: `http://localhost:${port}`, stop };
     } catch {}
     await sleep(250);
   }
-  proc.kill();
+  stop();
   throw new Error('preview が起動しない');
 }
 

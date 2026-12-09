@@ -7,6 +7,7 @@
 import type { Repositories, DirectoryQuery, NewCheki, NewExpense, NewRecord } from '../repositories';
 import type { Account, AppSettings, AttendanceRecord, Cheki, Expense, ID, Membership, OshiEntry, UserProfile } from '../../domain/types';
 import { normalizeForSearch } from '../../domain/format';
+import { StorageFullError } from '../errors';
 import { AGENCIES, GROUPS, MEMBERS, VENUES } from './seedDirectory';
 import { FEATURES, NEWS } from './seedContent';
 import {
@@ -69,12 +70,7 @@ export interface KeyValueStorage {
   removeItem(key: string): void;
 }
 
-/** 保存の容量を超えたときなどに投げる */
-export class StorageFullError extends Error {
-  constructor() {
-    super('端末の保存容量の上限に達しました（プロトタイプは画像を端末の中に保存しています）');
-  }
-}
+export { StorageFullError };
 
 let seq = 0;
 function newId(prefix: string): ID {

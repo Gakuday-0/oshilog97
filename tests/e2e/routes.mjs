@@ -45,6 +45,15 @@ try {
           const rect = el.getBoundingClientRect();
           if (rect.width === 0 || rect.height === 0) continue;
           if (el.closest('.visually-hidden')) continue;
+          // 見えない入力（ファイル選択など）は、包んでいる label を押す対象として調べる
+          if (el.tagName === 'INPUT' && rect.width <= 2 && rect.height <= 2) {
+            const label = el.closest('label');
+            if (label) {
+              const lr = label.getBoundingClientRect();
+              if (lr.height < 44) small.push(`label「${label.textContent.trim().slice(0, 12)}」${Math.round(lr.width)}×${Math.round(lr.height)}`);
+              continue;
+            }
+          }
           const cs = getComputedStyle(el);
           if (cs.visibility === 'hidden' || cs.display === 'none') continue;
           // 画面に見えている部分だけ調べる（スクロールすれば出るものは対象外）
