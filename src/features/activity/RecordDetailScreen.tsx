@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
   Button,
   ButtonRow,
   ChekiFrame,
-  chekiSrc,
+  ErrorState,
   HeaderButton,
   KeyValueList,
   LinkButton,
@@ -19,10 +19,12 @@ import {
   useToast,
 } from '../../components';
 import { useMutation, useQuery } from '../../data/RepositoryProvider';
-import { useDirectoryIndex } from '../../hooks/useDirectoryIndex';
+import { useDirectoryIndex, type DirectoryIndex } from '../../hooks/useDirectoryIndex';
+import { useChekiImage } from '../../hooks/useChekiImage';
 import { formatDateDot } from '../../domain/date';
 import { yen } from '../../domain/format';
-import { recordTotalYen } from '../../domain/aggregate';
+import { assignedChekiCount, recordChekiTaken, recordTotalYen } from '../../domain/aggregate';
+import type { Cheki } from '../../domain/types';
 import s from './activity.module.css';
 
 /** 参戦記録の詳細：費用の内訳・出演・その日のチェキ・メモ */
@@ -32,22 +34,38 @@ export function RecordDetailScreen() {
   const toast = useToast();
   const dir = useDirectoryIndex();
   const [confirm, setConfirm] = useState(false);
-  const { data, loading } = useQuery(
+  const closeConfirm = useCallback(() => setConfirm(false), []);
+  const state = useQuery(
     async (r) => {
       const [record, chekis] = await Promise.all([r.activity.getRecord(recordId), r.cheki.list({ recordId })]);
+      if (record) {
+        try {
+          dir.prime(
+            await r.directory.getMany({
+              groupIds: record.groupIds,
+              memberIds: [...record.memberIds, ...record.chekiByMember.map((e) => e.memberId), ...chekis.flatMap((c) => c.memberIds)],
+              venueIds: record.venueId ? [record.venueId] : [],
+            }),
+          );
+        } catch {
+          /* 名前は表示のときに引き直す */
+        }
+      }
       return { record, chekis };
     },
     [recordId],
+    ['activity', 'cheki'],
   );
-  const remove = useMutation((r, id: string) => r.activity.removeRecord(id));
+  // 記録を消すと、つないでいたチェキのつながりも外れる
+  const remove = useMutation((r, id: string) => r.activity.removeRecord(id), ['activity', 'cheki']);
 
-  if (loading && !data)
+  if (!state.data)
     return (
       <Screen title="参戦記録" back>
-        <Loading />
+        {state.error ? <ErrorState what="参戦記録" error={state.error} onRetry={state.reload} /> : <Loading />}
       </Screen>
     );
-  const record = data?.record;
+  const { record, chekis } = state.data;
   if (!record)
     return (
       <Screen title="参戦記録" back>
@@ -59,9 +77,12 @@ export function RecordDetailScreen() {
   const total = recordTotalYen(record);
   const members = record.memberIds.map((id) => dir.member(id)).filter((m) => !!m);
   const groups = record.groupIds.map((id) => dir.group(id)).filter((g) => !!g);
+  const taken = recordChekiTaken(record, chekis.length);
+  const unassigned = Math.max(0, taken - assignedChekiCount(record));
+  const byMember = record.chekiByMember.filter((e) => e.count > 0);
 
   return (
-    <Screen title="参戦記録" back actions={<HeaderButton icon="edit" label="記録を直す" to={`/activity/records/${record.id}/edit`} />}>
+    <Screen title="参戦記録" back actions={<HeaderButton icon="edit" label="編集する" to={`/activity/records/${record.id}/edit`} />}>
       <div className={s.hero}>
         <p className={`${s.heroDate} num`}>{formatDateDot(record.date)}</p>
         <h2 className={s.heroTitle}>{record.title}</h2>
@@ -71,20 +92,23 @@ export function RecordDetailScreen() {
       <div className={s.pad}>
         <StatGrid cols={2}>
           <Stat label="この日の支出" value={yen(total)} accent />
-          <Stat
-            label="チェキ"
-            value={record.chekiCount}
-            unit="枚"
-            sub={record.chekiCount ? `1枚あたり ${yen(record.chekiYen / record.chekiCount)}` : undefined}
-          />
+          <Stat label="撮影したチェキ" value={taken} unit="枚" sub={`アルバム登録 ${chekis.length}枚`} />
         </StatGrid>
       </div>
 
-      <Section title="内訳" label="COST">
+      <Section major title="内訳" label="COST">
         <KeyValueList
           items={[
             { k: 'チケット', v: <span className="num">{yen(record.ticketYen)}</span> },
-            { k: 'チェキ', v: <span className="num">{yen(record.chekiYen)}</span> },
+            {
+              k: 'チェキ',
+              v: (
+                <span className="num">
+                  {yen(record.chekiYen)}
+                  {taken > 0 && record.chekiYen > 0 && <small className={s.kvSub}>（1枚あたり {yen(record.chekiYen / taken)}）</small>}
+                </span>
+              ),
+            },
             { k: '物販', v: <span className="num">{yen(record.goodsYen)}</span> },
             { k: '交通', v: <span className="num">{yen(record.transportYen)}</span> },
             { k: 'その他', v: <span className="num">{yen(record.otherYen)}</span> },
@@ -92,7 +116,7 @@ export function RecordDetailScreen() {
         />
       </Section>
 
-      <Section title="出演・推したメンバー" label="LINEUP">
+      <Section major title="出演・推したメンバー" label="LINEUP">
         <KeyValueList
           items={[
             {
@@ -128,40 +152,65 @@ export function RecordDetailScreen() {
         />
       </Section>
 
-      <Section title="この日のチェキ" label="CHEKI" more={data.chekis.length ? { to: '/cheki', text: 'アルバムへ' } : undefined}>
-        {data.chekis.length ? (
+      <Section
+        major
+        title="この日のチェキ"
+        label="CHEKI"
+        note="撮影した枚数は、記録に入れた枚数とアルバムでつないだ枚数の多いほう。チェキ代は「内訳」の金額だけを数え、アルバムの金額は足しません。"
+        more={chekis.length ? { to: '/cheki', text: 'チェキのアルバム' } : undefined}
+      >
+        {taken > 0 && (
+          <ul className={s.countList} aria-label="メンバーごとの枚数">
+            {byMember.map((e) => {
+              const m = dir.member(e.memberId);
+              return (
+                <li key={e.memberId} className={s.countRow}>
+                  <span className={s.countName}>
+                    {m && <Swatch color={m.color.hex} />}
+                    {m ? <Link to={`/directory/members/${m.id}`}>{m.name}</Link> : <span>メンバー</span>}
+                  </span>
+                  <span className={`${s.rankValue} num`}>
+                    {e.count}
+                    <small>枚</small>
+                  </span>
+                </li>
+              );
+            })}
+            {unassigned > 0 && (
+              <li className={s.countRow}>
+                <span className={s.countName}>
+                  <span>メンバー未設定</span>
+                </span>
+                <span className={`${s.rankValue} num`}>
+                  {unassigned}
+                  <small>枚</small>
+                </span>
+              </li>
+            )}
+          </ul>
+        )}
+        {chekis.length ? (
           <div className={s.chekiGrid}>
-            {data.chekis.map((c) => (
-              <Link
-                key={c.id}
-                to={`/cheki/${c.id}`}
-                aria-label={`チェキ：${c.memberIds
-                  .map((id) => dir.member(id)?.name)
-                  .filter(Boolean)
-                  .join('・')}`}
-              >
-                <ChekiFrame size="sm" src={chekiSrc(c, dir.colorOf)} alt="" />
-              </Link>
+            {chekis.map((c) => (
+              <ChekiThumb key={c.id} c={c} dir={dir} />
             ))}
           </div>
         ) : (
           <p className={s.empty}>アルバムに登録したチェキはありません。</p>
         )}
-        <div style={{ marginTop: 'var(--sp-3)' }}>
-          <LinkButton to="/cheki/new" variant="secondary" icon="plus" size="sm">
-            チェキを追加
+        <div className={s.chekiAdd}>
+          <LinkButton to="/cheki/new" variant="secondary" icon="plus">
+            チェキをアルバムに追加
           </LinkButton>
         </div>
       </Section>
 
-      <Section title="メモ" label="MEMO">
-        {record.memo ? <p className={s.memo}>{record.memo}</p> : <p className={s.empty}>メモはありません。</p>}
-      </Section>
+      <Section title="メモ">{record.memo ? <p className={s.memo}>{record.memo}</p> : <p className={s.empty}>メモはありません。</p>}</Section>
 
       <div className={s.actionsBottom}>
         <ButtonRow stack>
           <LinkButton to={`/activity/records/${record.id}/edit`} variant="secondary" icon="edit" block>
-            記録を直す
+            編集する
           </LinkButton>
           <Button variant="danger" icon="trash" block onClick={() => setConfirm(true)}>
             この記録を削除
@@ -169,20 +218,25 @@ export function RecordDetailScreen() {
         </ButtonRow>
       </div>
 
-      <Sheet open={confirm} title="記録を削除しますか" onClose={() => setConfirm(false)}>
+      <Sheet open={confirm} title="記録を削除しますか" onClose={closeConfirm}>
         <p className={s.memo}>「{record.title}」の記録を削除します。チェキはアルバムに残り、この記録とのつながりだけが外れます。</p>
-        <div style={{ marginTop: 'var(--sp-4)' }}>
+        <div className={s.sheetActions}>
           <ButtonRow>
-            <Button variant="secondary" onClick={() => setConfirm(false)}>
+            <Button variant="secondary" onClick={closeConfirm}>
               やめる
             </Button>
             <Button
               variant="danger"
               disabled={remove.pending}
               onClick={async () => {
-                await remove.run(record.id);
-                toast('記録を削除しました');
-                navigate('/activity', { replace: true });
+                try {
+                  await remove.run(record.id);
+                  toast('記録を削除しました');
+                  navigate('/activity', { replace: true });
+                } catch (err) {
+                  setConfirm(false);
+                  toast(err instanceof Error ? err.message : '削除できませんでした');
+                }
               }}
             >
               削除する
@@ -191,5 +245,19 @@ export function RecordDetailScreen() {
         </div>
       </Sheet>
     </Screen>
+  );
+}
+
+/** アルバムの1枚（画像の場所は窓口から引く） */
+function ChekiThumb({ c, dir }: { c: Cheki; dir: DirectoryIndex }) {
+  const src = useChekiImage(c, dir.colorOf, 'thumb');
+  const names = c.memberIds
+    .map((id) => dir.member(id)?.name)
+    .filter(Boolean)
+    .join('・');
+  return (
+    <Link to={`/cheki/${c.id}`} aria-label={`チェキ：${names || 'メンバー未設定'}`}>
+      <ChekiFrame size="sm" src={src} alt="" />
+    </Link>
   );
 }

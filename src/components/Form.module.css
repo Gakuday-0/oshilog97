@@ -58,7 +58,7 @@
   box-shadow: 0 0 0 1px var(--c-text);
 }
 .input[aria-invalid='true'] {
-  border-color: #c01f2b;
+  border-color: var(--c-danger);
 }
 .area {
   resize: vertical;
@@ -71,12 +71,9 @@
 }
 .error {
   font-size: var(--fs-meta);
-  color: #c01f2b;
+  color: var(--c-danger);
   margin-top: var(--sp-1);
   font-weight: 600;
-}
-:root[data-base='dark'] .error {
-  color: #ff6b76;
 }
 .affix {
   position: relative;

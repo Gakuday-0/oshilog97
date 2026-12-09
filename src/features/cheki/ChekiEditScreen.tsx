@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { Button, ChipGroup, EmptyState, LinkButton, Notice, Screen, SubmitBar } from '../../components';
 import type { ChekiEdit } from '../../domain/types';
 import { DEFAULT_EDIT, getDraft, setDraft } from './draftStore';
-import { bakeEdit, filterCss, loadForCanvas, renderEdited, supportsCanvasFilter, type Loaded } from './imageTools';
+import { useAddFlowGuard, useLeaveFinishedFlow } from './flowGuard';
+import { bakeEdit, cropBox, filterCss, loadForCanvas, panOffset, pannable, renderEdited, supportsCanvasFilter, type Loaded } from './imageTools';
 import { Pad, Steps } from './parts';
 import s from './cheki.module.css';
 
@@ -13,15 +14,18 @@ const CROPS: { value: ChekiEdit['crop']; label: string }[] = [
   { value: 'original', label: '元のまま' },
 ];
 
-/** 画像の編集：切り抜き・回転・明るさ・コントラスト */
+/** 画像の編集：切り抜き（形と位置）・回転・明るさ・コントラスト */
 export function ChekiEditScreen() {
   const navigate = useNavigate();
   const draft = useMemo(() => getDraft(), []);
+  const guard = useAddFlowGuard(!!draft);
+  useLeaveFinishedFlow(!!draft);
   const [edit, setEdit] = useState<ChekiEdit>(draft?.edit ?? DEFAULT_EDIT);
   const [src, setSrc] = useState<Loaded | null>(null);
   const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const drag = useRef<{ id: number; x: number; y: number; start: { x: number; y: number } } | null>(null);
   const canFilter = useMemo(() => supportsCanvasFilter(), []);
 
   useEffect(() => {
@@ -51,6 +55,27 @@ export function ChekiEditScreen() {
   }
 
   const patch = (p: Partial<ChekiEdit>) => setEdit((e) => ({ ...e, ...p }));
+  const box = src ? cropBox(src.w, src.h, edit) : null;
+  const pan = box && edit.crop !== 'original' ? pannable(box) : { x: false, y: false };
+  const canPan = pan.x || pan.y;
+  const offset = edit.cropOffset ?? { x: 0, y: 0 };
+
+  // 画像をドラッグして、切り抜く位置を動かす（スライダーでも同じことができる）
+  const onPointerDown = (e: PointerEvent<HTMLCanvasElement>) => {
+    if (!canPan) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, start: offset };
+  };
+  const onPointerMove = (e: PointerEvent<HTMLCanvasElement>) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId || !box) return;
+    const width = e.currentTarget.getBoundingClientRect().width;
+    patch({ cropOffset: panOffset(box, d.start, { x: e.clientX - d.x, y: e.clientY - d.y }, width) });
+  };
+  const endDrag = () => {
+    drag.current = null;
+  };
+
   const next = async () => {
     setSaving(true);
     const result = await bakeEdit(draft.image, edit);
@@ -69,31 +94,62 @@ export function ChekiEditScreen() {
             画像を扱えませんでした。別の画像でやり直してください。
           </p>
         ) : (
-          <canvas ref={canvas} role="img" aria-label="編集中のチェキの画像" style={{ filter: canFilter ? undefined : filterCss(edit) }} />
+          <canvas
+            ref={canvas}
+            role="img"
+            aria-label={canPan ? '編集中のチェキの画像（ドラッグで切り抜く位置を動かせます）' : '編集中のチェキの画像'}
+            data-pannable={canPan ? '' : undefined}
+            style={{ filter: canFilter ? undefined : filterCss(edit) }}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={endDrag}
+            onPointerCancel={endDrag}
+          />
         )}
       </div>
+      {canPan && <p className={s.stageHint}>画像をドラッグすると、切り抜く位置を動かせます。</p>}
       <Pad>
         <div className={s.ctrl}>
           <div className={s.ctrlHead}>切り抜き</div>
           <ChipGroup label="切り抜き" options={CROPS} value={edit.crop} onChange={(crop) => patch({ crop })} wrap />
         </div>
+        {pan.x && (
+          <Slider
+            label="切り抜く位置（横）"
+            min={-100}
+            max={100}
+            value={Math.round(offset.x * 100)}
+            format={(v) => (v === 0 ? '中央' : v < 0 ? `左へ ${-v}` : `右へ ${v}`)}
+            onChange={(v) => patch({ cropOffset: { ...offset, x: v / 100 } })}
+          />
+        )}
+        {pan.y && (
+          <Slider
+            label="切り抜く位置（縦）"
+            min={-100}
+            max={100}
+            value={Math.round(offset.y * 100)}
+            format={(v) => (v === 0 ? '中央' : v < 0 ? `上へ ${-v}` : `下へ ${v}`)}
+            onChange={(v) => patch({ cropOffset: { ...offset, y: v / 100 } })}
+          />
+        )}
         <div className={`${s.ctrl} ${s.rotateRow}`}>
           <div className={s.ctrlHead} style={{ marginBottom: 0 }}>
             向き <output className="num">{edit.rotation}°</output>
           </div>
-          <Button variant="secondary" size="sm" icon="rotate" onClick={() => patch({ rotation: (((edit.rotation + 90) % 360) as ChekiEdit['rotation']) })}>
+          <Button variant="secondary" icon="rotate" onClick={() => patch({ rotation: (((edit.rotation + 90) % 360) as ChekiEdit['rotation']) })}>
             右に90°回す
           </Button>
         </div>
-        <Slider label="明るさ" value={edit.brightness} onChange={(brightness) => patch({ brightness })} />
-        <Slider label="コントラスト" value={edit.contrast} onChange={(contrast) => patch({ contrast })} />
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 'var(--sp-2)' }}>
-          <Button variant="text" size="sm" onClick={() => setEdit(DEFAULT_EDIT)}>
+        <Slider label="明るさ" min={50} max={150} step={5} value={edit.brightness} format={signed100} onChange={(brightness) => patch({ brightness })} />
+        <Slider label="コントラスト" min={50} max={150} step={5} value={edit.contrast} format={signed100} onChange={(contrast) => patch({ contrast })} />
+        <div className={s.resetRow}>
+          <Button variant="text" onClick={() => setEdit(DEFAULT_EDIT)}>
             編集を元に戻す
           </Button>
         </div>
-        <Notice title="画像の編集はブラウザーでだけ確かめています">
-          編集は端末の中（canvas）で行い、元の画像は残しません。iPhone の Safari では明るさ・コントラストを画像に焼き込めない版があり、その場合は表示のときに当てます。実機での確認はまだです。
+        <Notice title="編集した画像を保存します" kind="info">
+          元の画像は保存しません。登録したあとで、切り抜きや向きを変えることはできません。
         </Notice>
         <SubmitBar>
           <Button onClick={next} disabled={saving || failed || !src}>
@@ -101,21 +157,24 @@ export function ChekiEditScreen() {
           </Button>
         </SubmitBar>
       </Pad>
+      {guard.element}
     </Screen>
   );
 }
 
-function Slider({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
+const signed100 = (v: number) => (v - 100 > 0 ? `+${v - 100}` : String(v - 100));
+
+function Slider({ label, value, onChange, min, max, step = 1, format }: { label: string; value: number; onChange: (v: number) => void; min: number; max: number; step?: number; format: (v: number) => string }) {
   const id = `slider-${label}`;
   return (
     <div className={s.ctrl}>
       <div className={s.ctrlHead}>
         <label htmlFor={id}>{label}</label>
         <output htmlFor={id} className="num">
-          {value - 100 > 0 ? `+${value - 100}` : value - 100}
+          {format(value)}
         </output>
       </div>
-      <input id={id} className={s.range} type="range" min={50} max={150} step={5} value={value} onChange={(e) => onChange(Number(e.target.value))} />
+      <input id={id} className={s.range} type="range" min={min} max={max} step={step} value={value} aria-valuetext={format(value)} onChange={(e) => onChange(Number(e.target.value))} />
     </div>
   );
 }

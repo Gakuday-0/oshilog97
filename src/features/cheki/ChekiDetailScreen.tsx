@@ -6,64 +6,110 @@ import {
   ButtonRow,
   ChipGroup,
   HeaderButton,
+  Icon,
   KeyValueList,
   LinkButton,
   List,
   ListRow,
-  Loading,
   Monogram,
   NotFound,
+  QueryView,
   Screen,
   Section,
   Sheet,
-  chekiSrc,
   useToast,
 } from '../../components';
 import { useMutation, useQuery } from '../../data/RepositoryProvider';
 import { formatDateDot } from '../../domain/date';
 import { yen } from '../../domain/format';
+import type { Cheki } from '../../domain/types';
+import { useChekiImage } from '../../hooks/useChekiImage';
 import { useDirectoryIndex } from '../../hooks/useDirectoryIndex';
+import type { ChekiCarry } from './draftStore';
 import { filterCss } from './imageTools';
 import { kindLabel } from './labels';
-import { ChekiView } from './parts';
+import { COUNT_LABEL, ChekiView } from './parts';
 import s from './cheki.module.css';
 
 /** チェキの詳細 */
 export function ChekiDetailScreen() {
   const { chekiId = '' } = useParams();
-  const navigate = useNavigate();
   const location = useLocation();
-  const created = (location.state as { created?: boolean } | null)?.created;
+  const created = !!(location.state as { created?: boolean } | null)?.created;
+  const q = useQuery(async (r) => (await r.cheki.get(chekiId)) ?? null, [chekiId], ['cheki']);
+  const [menu, setMenu] = useState(false);
+  const c = q.data ?? undefined;
+
+  return (
+    <Screen title="チェキ" back={created ? '/cheki' : true} actions={c ? <HeaderButton icon="more" label="このチェキの操作（編集・共有・削除）" onClick={() => setMenu(true)} /> : undefined}>
+      <QueryView state={q} what="チェキ">
+        {(data) => (data ? <DetailBody c={data} created={created} menu={menu} onCloseMenu={() => setMenu(false)} /> : <NotFound what="チェキ" />)}
+      </QueryView>
+    </Screen>
+  );
+}
+
+function DetailBody({ c, created, menu, onCloseMenu }: { c: Cheki; created: boolean; menu: boolean; onCloseMenu: () => void }) {
+  const navigate = useNavigate();
   const toast = useToast();
   const idx = useDirectoryIndex();
-  const { data: c, loading } = useQuery((r) => r.cheki.get(chekiId), [chekiId]);
-  const { data: record } = useQuery((r) => (c?.recordId ? r.activity.getRecord(c.recordId) : Promise.resolve(undefined)), [c?.recordId]);
-  const remove = useMutation((r, id: string) => r.cheki.remove(id));
+  const { data: record } = useQuery((r) => (c.recordId ? r.activity.getRecord(c.recordId) : Promise.resolve(undefined)), [c.recordId], ['activity']);
+  const remove = useMutation((r, id: string) => r.cheki.remove(id), ['cheki', 'activity']);
   const [view, setView] = useState<'frame' | 'plain'>('frame');
   const [confirm, setConfirm] = useState(false);
+  const full = useChekiImage(c, idx.colorOf, 'full');
   // 別のチェキに移ったら表示を「枠つき」に戻す
-  useEffect(() => setView('frame'), [chekiId]);
-
-  if (!c) {
-    return (
-      <Screen title="チェキ" back>
-        {loading ? <Loading /> : <NotFound what="チェキ" />}
-      </Screen>
-    );
-  }
+  useEffect(() => setView('frame'), [c.id]);
 
   const members = c.memberIds.map((id) => idx.member(id)).filter((m) => !!m);
   const venue = idx.venue(c.venueId);
   const names = members.map((m) => m.name).join('・') || 'メンバー未設定';
   const e = c.edit;
 
+  // 続けて追加：このチェキの日付・会場・メンバー・参戦記録・イベント名を引き継ぐ
+  const addNext = () => {
+    const carry: ChekiCarry = { takenOn: c.takenOn, venueId: c.venueId ?? '', memberIds: [...c.memberIds], recordId: c.recordId ?? '', eventName: c.eventName };
+    navigate('/cheki/new', { state: { carry } });
+  };
+  const go = (to: string) => {
+    onCloseMenu();
+    navigate(to);
+  };
+  const doRemove = async () => {
+    try {
+      await remove.run(c.id);
+      setConfirm(false);
+      toast('チェキを削除しました');
+      navigate('/cheki', { replace: true });
+    } catch {
+      toast('削除できませんでした。もう一度お試しください。');
+    }
+  };
+
   return (
-    <Screen title="チェキ" back={created ? '/cheki' : true} actions={<HeaderButton icon="share" label="共有する" to={`/cheki/${c.id}/share`} />}>
+    <>
+      {created && (
+        <div className={s.createdBar} role="status">
+          <p className={s.createdText}>
+            <Icon name="check" size={18} />
+            チェキを登録しました
+          </p>
+          <Button variant="secondary" icon="plus" onClick={addNext}>
+            続けて追加する
+          </Button>
+        </div>
+      )}
       <div className={s.hero}>
         {view === 'frame' ? (
-          <ChekiView cheki={c} colorOf={idx.colorOf} size="lg" alt={`${names}とのチェキ`} />
+          <div className={s.heroFrame}>
+            <ChekiView cheki={c} colorOf={idx.colorOf} size="lg" alt={`${names}とのチェキ`} />
+          </div>
+        ) : full ? (
+          <img className={s.plain} src={full} alt={`${names}とのチェキ（画像だけ）`} style={{ transform: e?.rotation ? `rotate(${e.rotation}deg)` : undefined, filter: e ? filterCss(e) : undefined }} />
         ) : (
-          <img className={s.plain} src={chekiSrc(c, idx.colorOf)} alt={`${names}とのチェキ（画像だけ）`} style={{ transform: e?.rotation ? `rotate(${e.rotation}deg)` : undefined, filter: e ? filterCss(e) : undefined }} />
+          <p className={s.status} role="status">
+            画像を読み込み中…
+          </p>
         )}
       </div>
       <div className={s.viewSwitch}>
@@ -81,7 +127,7 @@ export function ChekiDetailScreen() {
       <h2 className={s.title}>{c.eventName || 'イベント名なし'}</h2>
       <p className={s.dateLine}>
         <span className="num">{formatDateDot(c.takenOn)}</span>・{kindLabel(c.kind)}
-        {c.image.startsWith('placeholder:') && (
+        {c.imageKey.startsWith('placeholder:') && (
           <>
             {' '}
             <Badge tone="muted">見本の絵</Badge>
@@ -89,7 +135,7 @@ export function ChekiDetailScreen() {
         )}
       </p>
 
-      <Section title="写っているメンバー" label="MEMBERS">
+      <Section title="写っているメンバー">
         {members.length ? (
           <List>
             {members.map((m) => (
@@ -103,26 +149,36 @@ export function ChekiDetailScreen() {
             ))}
           </List>
         ) : (
-          <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--c-text-3)' }}>メンバーが登録されていません。「情報を直す」から選べます。</p>
+          <p className={s.muted}>メンバーが登録されていません。「編集する」から選べます。</p>
         )}
       </Section>
 
-      <Section title="情報" label="DETAILS">
+      <Section title="情報">
         <KeyValueList
           items={[
             { k: '撮った日', v: <span className="num">{formatDateDot(c.takenOn)}</span> },
             { k: 'イベント', v: c.eventName || '—' },
-            { k: '会場', v: venue ? <Link to={`/directory/venues/${venue.id}`} style={{ textDecoration: 'underline', textUnderlineOffset: 3 }}>{venue.name}</Link> : '—' },
+            { k: '会場', v: venue ? <Link to={`/directory/venues/${venue.id}`} className={s.inlineLink}>{venue.name}</Link> : '—' },
             { k: '種類', v: kindLabel(c.kind) },
-            { k: '金額', v: c.priceYen ? <span className="num">{yen(c.priceYen)}</span> : '—' },
+            {
+              k: '金額',
+              v: c.priceYen ? (
+                <span>
+                  <span className="num">{yen(c.priceYen)}</span>
+                  <small className={s.kvNote}>{c.recordId ? '参戦記録のチェキ代に含まれます' : '支出（チェキ）として集計に入ります'}</small>
+                </span>
+              ) : (
+                '—'
+              ),
+            },
             {
               k: 'タグ',
               v: c.tags.length ? (
                 <span className={s.tags}>
                   {c.tags.map((t) => (
-                    <Badge key={t} tone="muted">
+                    <Link key={t} to={`/cheki?tag=${encodeURIComponent(t)}`} className={s.tagLink} aria-label={`タグ「${t}」のチェキを見る`}>
                       #{t}
-                    </Badge>
+                    </Link>
                   ))}
                 </span>
               ) : (
@@ -134,20 +190,25 @@ export function ChekiDetailScreen() {
         />
       </Section>
 
-      <Section title="参戦記録" label="RECORD">
+      <Section title="参戦記録">
         {record ? (
           <List>
-            <ListRow overline={<span className="num">{formatDateDot(record.date)}</span>} title={record.title} meta={idx.venue(record.venueId)?.name ?? record.venueName} to={`/activity/records/${record.id}`} />
+            <ListRow
+              overline={<span className="num">{formatDateDot(record.date)}</span>}
+              title={record.title}
+              meta={[idx.venue(record.venueId)?.name ?? record.venueName, `${COUNT_LABEL.taken} ${record.chekiCount}枚`].filter(Boolean).join('・')}
+              to={`/activity/records/${record.id}`}
+            />
           </List>
         ) : (
-          <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--c-text-3)' }}>参戦記録とつながっていません。</p>
+          <p className={s.muted}>参戦記録とつながっていません。</p>
         )}
       </Section>
 
       <div className={s.actions}>
         <ButtonRow>
           <LinkButton to={`/cheki/${c.id}/edit`} variant="secondary" icon="edit">
-            情報を直す
+            編集する
           </LinkButton>
           <LinkButton to={`/cheki/${c.id}/share`} icon="share">
             共有する
@@ -156,30 +217,52 @@ export function ChekiDetailScreen() {
       </div>
       <div className={s.danger}>
         <Button variant="danger" icon="trash" block onClick={() => setConfirm(true)}>
-          このチェキを削除
+          このチェキを削除する
         </Button>
       </div>
 
+      <Sheet open={menu} title="このチェキの操作" onClose={onCloseMenu}>
+        <ul className={s.menu}>
+          <li>
+            <button type="button" className={s.menuItem} onClick={() => go(`/cheki/${c.id}/edit`)}>
+              <Icon name="edit" />
+              編集する
+            </button>
+          </li>
+          <li>
+            <button type="button" className={s.menuItem} onClick={() => go(`/cheki/${c.id}/share`)}>
+              <Icon name="share" />
+              共有する
+            </button>
+          </li>
+          <li>
+            <button
+              type="button"
+              className={s.menuItem}
+              data-danger=""
+              onClick={() => {
+                onCloseMenu();
+                setConfirm(true);
+              }}
+            >
+              <Icon name="trash" />
+              削除する
+            </button>
+          </li>
+        </ul>
+      </Sheet>
+
       <Sheet open={confirm} title="チェキを削除しますか" onClose={() => setConfirm(false)}>
-        <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--c-text-2)', marginBottom: 'var(--sp-4)' }}>画像と情報が消えます。元に戻せません。参戦記録は消えません。</p>
+        <p className={s.sheetText}>画像と情報が消えます。元に戻せません。参戦記録は消えません。</p>
         <ButtonRow>
           <Button variant="secondary" onClick={() => setConfirm(false)}>
             やめる
           </Button>
-          <Button
-            variant="danger"
-            disabled={remove.pending}
-            onClick={async () => {
-              await remove.run(c.id);
-              setConfirm(false);
-              toast('チェキを削除しました');
-              navigate('/cheki', { replace: true });
-            }}
-          >
+          <Button variant="danger" disabled={remove.pending} onClick={doRemove}>
             削除する
           </Button>
         </ButtonRow>
       </Sheet>
-    </Screen>
+    </>
   );
 }

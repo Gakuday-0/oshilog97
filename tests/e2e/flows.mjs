@@ -53,6 +53,10 @@ await step('推し登録：最推しを替えると、前の最推しは「推�
   await go('/directory/members/m201');
   await page.getByRole('button', { name: '推しに登録' }).click();
   await page.getByRole('radio', { name: /^最推し/ }).click();
+  // いまの最推しがいるので、何が変わるかの確認が出る
+  const confirm = page.getByRole('dialog');
+  await confirm.getByText(/天野 そら/).first().waitFor();
+  await confirm.getByRole('button', { name: '最推しにする' }).click();
   await page.getByRole('button', { name: /最推しに登録済み/ }).waitFor();
   await go('/mypage/oshi');
   const text = await page.locator('main').innerText();
@@ -157,6 +161,110 @@ await step('公式リンク：開く前に確認が出る（仮データは exam
   const dialog = page.getByRole('dialog', { name: '外部のサイトを開きます' });
   await dialog.waitFor();
   expect((await dialog.innerText()).includes('example.com'), 'リンク先が example.com でない');
+});
+
+await step('チェキの枚数：メンバーごとに分けて記録できる（残りは「メンバー未設定」）', async (page, go) => {
+  await go('/activity/records/r19');
+  const list = page.getByRole('list', { name: 'メンバーごとの枚数' });
+  await list.waitFor();
+  const before = await list.innerText();
+  expect(/天野 そら\s*3\s*枚/.test(before) && /結城 るか\s*2\s*枚/.test(before), `分けた枚数が出ない: ${before}`);
+  await go('/activity/records/r19/edit');
+  const input = page.getByRole('textbox', { name: '結城 るかと撮った枚数' });
+  await input.fill('0');
+  await input.blur();
+  await page.getByText(/メンバー未設定/).first().waitFor();
+  await page.getByRole('button', { name: '保存する' }).click();
+  await page.waitForURL(/#\/activity\/records\/r19$/);
+  const after = await page.getByRole('list', { name: 'メンバーごとの枚数' }).innerText();
+  expect(/メンバー未設定\s*2\s*枚/.test(after), `未設定の行が出ない: ${after}`);
+});
+
+await step('入力の途中：離れる前に確認が出て、戻ると続きから入力できる', async (page, go) => {
+  await go('/activity');
+  await page.getByRole('link', { name: /参戦を記録/ }).first().click();
+  await page.waitForURL(/records\/new/);
+  await page.getByLabel('イベント名').fill('途中のテスト');
+  await page.getByRole('button', { name: '戻る' }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByText('入力した内容を捨てますか？').waitFor();
+  await sheet.getByRole('button', { name: '入力を続ける' }).click();
+  expect(page.url().includes('/activity/records/new'), '確認のあと画面が変わった');
+  await page.reload();
+  await page.getByLabel('イベント名').waitFor();
+  expect((await page.getByLabel('イベント名').inputValue()) === '途中のテスト', '続きが戻らない');
+  await page.getByRole('button', { name: '戻る' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '捨てて移動する' }).click();
+  await page.waitForURL(/#\/activity(\?|$)/);
+});
+
+await step('戻る：別のタブを見たあとでも、同じタブの前の画面に戻る', async (page, go) => {
+  await go('/directory');
+  await page.getByRole('link', { name: /あおぞらメトロノーム/ }).first().click();
+  await page.waitForURL(/groups\/g1/);
+  await page.locator('main').getByRole('link', { name: /天野 そら/ }).first().click();
+  await page.waitForURL(/members\/m101/);
+  const nav = page.getByRole('navigation', { name: 'メインメニュー' });
+  await nav.getByRole('link', { name: 'チェキ' }).click();
+  await page.waitForURL(/#\/cheki/);
+  await nav.getByRole('link', { name: '名鑑' }).click();
+  await page.waitForURL(/members\/m101/);
+  await page.getByRole('button', { name: '戻る' }).click();
+  await page.waitForURL(/groups\/g1/);
+});
+
+await step('保存データが壊れていたら、見本で上書きせずに知らせる', async (page, go) => {
+  await page.evaluate(() => localStorage.setItem('oshilog97:v2:user', '{壊れたデータ'));
+  await page.reload();
+  await go('/mypage');
+  await page.getByText('前の記録を読み込めませんでした').waitFor();
+  const keys = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('oshilog97:backup:')));
+  expect(keys.length === 1, '元のデータが保管されていない');
+  expect((await page.evaluate((k) => localStorage.getItem(k), keys[0])) === '{壊れたデータ', '保管した中身が違う');
+});
+
+await step('共有：画像から外した情報は、一緒に送る文にも入らない', async (page, go) => {
+  await go('/cheki/c01/share');
+  const text = page.locator('section').filter({ has: page.getByRole('heading', { name: '一緒に送る文' }) });
+  await page.getByRole('heading', { name: '一緒に送る文' }).waitFor();
+  const before = await text.first().innerText();
+  expect(before.includes('天野'), `はじめはメンバー名が入るはず: ${before}`);
+  await page.getByRole('switch', { name: 'メンバー名' }).click();
+  await page.waitForTimeout(200);
+  const after = await text.first().innerText();
+  expect(!after.includes('天野'), `外したメンバー名が文に残る: ${after}`);
+});
+
+await step('チェキ：登録のあと「続けて追加」、詳細の「戻る」はアルバムへ', async (page, go) => {
+  await go('/cheki');
+  await go('/cheki/new');
+  await page.getByRole('button', { name: /見本の画像で試す/ }).click();
+  await page.waitForURL(/#\/cheki\/new\/edit/);
+  await page.getByRole('button', { name: /次へ/ }).click();
+  await page.waitForURL(/#\/cheki\/new\/info/);
+  await page.getByRole('button', { name: '登録する' }).click();
+  await page.waitForURL(/#\/cheki\/(?!new)[^/?]+/);
+  await page.getByText('チェキを登録しました').waitFor();
+  expect((await page.getByRole('button', { name: /続けて追加する/ }).or(page.getByRole('link', { name: /続けて追加する/ })).count()) > 0, '続けて追加がない');
+  await page.getByRole('button', { name: '戻る' }).click();
+  await page.waitForURL(/#\/cheki(\?|$)/);
+});
+
+await step('名鑑：「東海すべて」を選ぶと URL に残り、読み直しても変わらない', async (page, go) => {
+  await page.evaluate(() => {
+    const k = 'oshilog97:v2:user';
+    const d = JSON.parse(localStorage.getItem(k) || '{}');
+    if (d.settings) d.settings.defaultPrefectureId = 'gifu';
+    localStorage.setItem(k, JSON.stringify(d));
+  });
+  await go('/directory');
+  await page.reload();
+  await page.getByRole('radio', { name: '東海すべて' }).click();
+  await page.waitForTimeout(200);
+  expect(page.url().includes('pref=all'), `URL に pref=all がない: ${page.url()}`);
+  await page.reload();
+  await page.waitForTimeout(300);
+  expect((await page.getByRole('radio', { name: '東海すべて' }).getAttribute('aria-checked')) === 'true', '読み直すと初期の地域に戻る');
 });
 
 await browser.close();

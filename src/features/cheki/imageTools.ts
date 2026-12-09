@@ -1,9 +1,10 @@
 /**
- * チェキの画像の編集（回転・明るさ・コントラスト・切り抜き）と、共有用の画像づくり。
+ * チェキの画像の編集（回転・明るさ・コントラスト・切り抜きとその位置）、一覧用の小さい画像、共有用の画像づくり。
  * ブラウザーの canvas で行う。Chromium でだけ確かめた（iOS Safari・実機は未確認）。
  */
 import type { ChekiEdit } from '../../domain/types';
 import { loadImage } from '../../lib/platform';
+import type { ShareLine } from '../../lib/chekiShare';
 
 export interface Loaded {
   img: HTMLImageElement;
@@ -37,9 +38,19 @@ export const CROP_RATIO: Record<ChekiEdit['crop'], number | null> = {
   original: null,
 };
 
-/** 編集を当てた canvas を作る（切り抜きは中央） */
-export function renderEdited(src: Loaded, edit: ChekiEdit, maxSide: number, applyFilter: boolean): HTMLCanvasElement {
-  const { img, w, h } = src;
+/** 回したあとの画像の大きさ（rw×rh）と、切り抜く範囲（cw×ch）・その中心の、画像の中心からのずれ（dx, dy） */
+export interface CropBox {
+  rw: number;
+  rh: number;
+  cw: number;
+  ch: number;
+  dx: number;
+  dy: number;
+}
+
+const clamp1 = (n: number) => (Number.isFinite(n) ? Math.max(-1, Math.min(1, n)) : 0);
+
+export function cropBox(w: number, h: number, edit: ChekiEdit): CropBox {
   const swap = edit.rotation === 90 || edit.rotation === 270;
   const rw = swap ? h : w;
   const rh = swap ? w : h;
@@ -48,15 +59,45 @@ export function renderEdited(src: Loaded, edit: ChekiEdit, maxSide: number, appl
   let ch = rh;
   if (rw / rh > ratio) cw = rh * ratio;
   else ch = rw / ratio;
-  const scale = Math.min(1, maxSide / Math.max(cw, ch));
+  const dx = (clamp1(edit.cropOffset?.x ?? 0) * (rw - cw)) / 2;
+  const dy = (clamp1(edit.cropOffset?.y ?? 0) * (rh - ch)) / 2;
+  return { rw, rh, cw, ch, dx, dy };
+}
+
+/** 切り抜く位置を動かせる向き（はみ出す分が1px以上ある向き） */
+export function pannable(box: CropBox): { x: boolean; y: boolean } {
+  return { x: box.rw - box.cw >= 1, y: box.rh - box.ch >= 1 };
+}
+
+/**
+ * 画面の上で動かした量（表示の px）から、新しい切り抜きの位置を出す。
+ * 画像を右に動かす＝切り抜く範囲は左へ動く。displayWidth は切り抜いた画像を表示している幅。
+ */
+export function panOffset(box: CropBox, start: { x: number; y: number }, moved: { x: number; y: number }, displayWidth: number): { x: number; y: number } {
+  const k = box.cw / Math.max(1, displayWidth); // 表示の 1px が元の画像の何 px か
+  const ex = (box.rw - box.cw) / 2;
+  const ey = (box.rh - box.ch) / 2;
+  return {
+    x: ex >= 0.5 ? clamp1(start.x - (moved.x * k) / ex) : 0,
+    y: ey >= 0.5 ? clamp1(start.y - (moved.y * k) / ey) : 0,
+  };
+}
+
+/** 編集を当てた canvas を作る（切り抜きは cropOffset の位置。無ければ中央） */
+export function renderEdited(src: Loaded, edit: ChekiEdit, maxSide: number, applyFilter: boolean): HTMLCanvasElement {
+  const { img, w, h } = src;
+  const box = cropBox(w, h, edit);
+  const scale = Math.min(1, maxSide / Math.max(box.cw, box.ch));
   const out = document.createElement('canvas');
-  out.width = Math.max(1, Math.round(cw * scale));
-  out.height = Math.max(1, Math.round(ch * scale));
+  out.width = Math.max(1, Math.round(box.cw * scale));
+  out.height = Math.max(1, Math.round(box.ch * scale));
   const ctx = out.getContext('2d')!;
   const f = filterCss(edit);
   if (applyFilter && f && supportsCanvasFilter()) ctx.filter = f;
   ctx.translate(out.width / 2, out.height / 2);
   ctx.scale(scale, scale);
+  // 切り抜く範囲の中心（回したあとの向きで dx, dy）を、出力の中心に合わせる
+  ctx.translate(-box.dx, -box.dy);
   ctx.rotate((edit.rotation * Math.PI) / 180);
   ctx.drawImage(img, -w / 2, -h / 2, w, h);
   return out;
@@ -64,7 +105,7 @@ export function renderEdited(src: Loaded, edit: ChekiEdit, maxSide: number, appl
 
 /**
  * 編集を画像に焼き込む。
- * - できたら：焼き込んだ JPEG と、切り抜きの種類だけを覚えた edit
+ * - できたら：焼き込んだ JPEG と、切り抜きの種類だけを覚えた edit（位置は焼き込んだので持たない）
  * - canvas の filter が使えないとき：回転と切り抜きだけ焼き込み、明るさ等は表示のときに CSS で当てる
  * - 画像を書き出せないとき：元の画像のまま、edit を表示のときに当てる
  */
@@ -81,6 +122,23 @@ export async function bakeEdit(image: string, edit: ChekiEdit): Promise<{ image:
   }
 }
 
+/** 一覧用の小さい画像（幅 240px の JPEG）。作れなければ undefined（一覧は元の画像を使う） */
+export async function makeThumb(image: string, width = 240): Promise<string | undefined> {
+  try {
+    const src = await loadForCanvas(image);
+    const scale = Math.min(1, width / src.w);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(src.w * scale));
+    canvas.height = Math.max(1, Math.round(src.h * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return undefined;
+    ctx.drawImage(src.img, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', 0.8);
+  } catch {
+    return undefined;
+  }
+}
+
 /* ---------------- 共有用の画像（1080×1350） ---------------- */
 
 const FONT = '"Hiragino Sans", "Noto Sans JP Variable", "Noto Sans JP", sans-serif';
@@ -91,8 +149,8 @@ export interface ShareCardOptions {
   layout: 'photo' | 'card';
   /** 枠の下の余白に書く一言（メンバー名など） */
   frameCaption?: string;
-  /** 情報つきのときの行（上から） */
-  lines: { text: string; strong?: boolean }[];
+  /** 情報つきのときの行（上から）。共有の文と同じ公開設定で作る（lib/chekiShare） */
+  lines: ShareLine[];
 }
 
 function wrap(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
@@ -126,7 +184,8 @@ export async function drawShareCard(canvas: HTMLCanvasElement, o: ShareCardOptio
   ctx.fillRect(0, 0, W, 10);
 
   const src = await loadForCanvas(o.image);
-  const edited = o.edit ? renderEdited(src, { ...o.edit, crop: 'original' }, 1200, true) : null;
+  // 保存のときに焼き込めなかった編集（回転・切り抜きの位置など）も、ここで当てる
+  const edited = o.edit ? renderEdited(src, o.edit, 1200, true) : null;
   const pic: CanvasImageSource = edited ?? src.img;
   const pw = edited ? edited.width : src.w;
   const ph = edited ? edited.height : src.h;

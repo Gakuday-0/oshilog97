@@ -34,6 +34,8 @@ export interface DirectoryQuery {
   prefectureId?: string | 'all';
   /** 五十音の行（'あ'・'か'…'わ'・'英数'）。読みの最初の文字で絞る */
   kanaRow?: string;
+  /** その事務所のグループだけ（グループの検索で使う） */
+  agencyId?: ID;
   /** ページ分け。全国に広げても一度に全部を読まないように */
   limit?: number;
   offset?: number;
@@ -43,6 +45,8 @@ export type MemberQuery = DirectoryQuery & {
   /** そのグループのメンバー（includeGraduated のときは卒業・移籍した人も） */
   groupId?: ID;
   includeGraduated?: boolean;
+  /** 誕生日が from から days 日以内の人だけ（ホームの誕生日。全員を読まないため） */
+  birthdayWithin?: { from: string; days: number };
 };
 
 /** ID で一度にまとめて引くときの入れ物 */

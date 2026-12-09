@@ -12,27 +12,23 @@ export function NotificationsScreen() {
 
   return (
     <Screen title="通知" back>
+      {/* 届かないことを最初に知らせる */}
       <div className={s.pad}>
-        <Notice title="通知はまだ届きません">
-          ここでは「何を知らせてほしいか」の設定を保存するだけです。プッシュ通知・端末の中の通知（ローカル通知）、通知の許可の確認は未実装です。
+        <Notice title="通知はまだ届きません（準備中）">
+          ここで選んだ内容は、通知が使えるようになったときの希望として保存します。オンにしても、いまは何も届きません。
         </Notice>
       </div>
 
-      <Section title="推しのこと" label="OSHI">
-        <ToggleRow label="推しの誕生日" description="誕生日の当日と1週間前に知らせます" checked={n.birthday} onChange={(v) => set('birthday', v)} />
+      <Section title="推しのこと">
+        <ToggleRow label="推しの誕生日" description="誕生日の当日と1週間前" checked={n.birthday} onChange={(v) => set('birthday', v)} />
         <ToggleRow label="推しのニュース" description="登録した推しに関係するニュース" checked={n.news} onChange={(v) => set('news', v)} />
       </Section>
 
-      <Section title="推しLOG97から" label="APP">
-        <ToggleRow label="新しい特集" description="編集部の特集が公開されたとき" checked={n.feature} onChange={(v) => set('feature', v)} />
-        <ToggleRow label="記録のつけ忘れ" description="参戦した日の夜に、記録をつけるよう知らせます" checked={n.recordReminder} onChange={(v) => set('recordReminder', v)} />
+      <Section title="推しLOG97から">
+        <ToggleRow label="新しい特集" description="編集部の特集が出たとき" checked={n.feature} onChange={(v) => set('feature', v)} />
+        <ToggleRow label="記録のつけ忘れ" description="参戦した日の夜に、記録をつけるよう知らせる" checked={n.recordReminder} onChange={(v) => set('recordReminder', v)} />
         {n.recordReminder && (
-          <Select
-            label="知らせる時刻"
-            value={n.reminderTime}
-            options={TIMES.map((t) => ({ value: t, label: t }))}
-            onValue={(v) => set('reminderTime', v)}
-          />
+          <Select label="知らせる時刻" value={n.reminderTime} options={TIMES.map((t) => ({ value: t, label: t }))} onValue={(v) => set('reminderTime', v)} />
         )}
       </Section>
     </Screen>

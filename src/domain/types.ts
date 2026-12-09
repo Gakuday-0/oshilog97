@@ -162,6 +162,11 @@ export interface ChekiEdit {
   brightness: number; // 100 = そのまま
   contrast: number; // 100 = そのまま
   crop: 'original' | 'cheki' | 'square';
+  /**
+   * 切り抜く位置（中央からのずれ）。x は -1（左いっぱい）〜 1（右いっぱい）、y は -1（上）〜 1（下）。
+   * 無ければ中央。回したあとの向きで数える。
+   */
+  cropOffset?: { x: number; y: number };
 }
 export interface Cheki {
   id: ID;

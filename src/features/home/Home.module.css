@@ -1,4 +1,4 @@
-/* 題字：新聞の題字のように、版（東海版）と日付を上に置く */
+/* 題字：新聞の題字のように、版（いま見ている地方の版）と日付を上に置く */
 .masthead {
   padding-top: var(--sp-1);
 }
@@ -53,7 +53,10 @@
   letter-spacing: 0.01em;
 }
 .leadText {
-  display: block;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
   font-size: var(--fs-sm);
   color: var(--c-text-2);
   margin-top: var(--sp-1);
@@ -69,14 +72,6 @@
   text-underline-offset: 3px;
   color: var(--c-text);
   font-weight: 700;
-}
-.subhead {
-  font-size: var(--fs-meta);
-  font-weight: 700;
-  color: var(--c-text-2);
-  margin: var(--sp-4) 0 var(--sp-1);
-}
-.oshiNews {
 }
 .bdays {
   border-top: var(--hairline) solid var(--c-line);
@@ -202,4 +197,122 @@
   border-top: var(--hairline) solid var(--c-line);
   font-size: var(--fs-label);
   color: var(--c-text-3);
+}
+
+/* あなたの推し：最推しの近況（線で区切る。カードにしない） */
+.pick {
+  display: block;
+  padding: var(--sp-2) 0 var(--sp-3);
+  color: inherit;
+}
+.pick + .pick {
+  border-top: var(--hairline) solid var(--c-line);
+  padding-top: var(--sp-3);
+}
+.pick:active {
+  background: var(--c-surface);
+}
+.pickHead {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: var(--tap);
+}
+.pickText {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pickOver {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  font-size: var(--fs-meta);
+  color: var(--c-text-2);
+  line-height: 1.4;
+}
+.pickSub {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pickName {
+  font-size: calc(20px * var(--scale));
+  font-weight: 800;
+  line-height: var(--lh-tight);
+  overflow-wrap: anywhere;
+}
+.pickChev {
+  flex: none;
+  display: inline-flex;
+  color: var(--c-text-3);
+}
+.facts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: var(--sp-3) 0 0;
+  border-top: var(--hairline) solid var(--c-line);
+}
+.fact {
+  min-width: 0;
+  padding: var(--sp-2) var(--sp-3) 0 0;
+}
+.fact + .fact {
+  border-left: var(--hairline) solid var(--c-line);
+  padding-left: var(--sp-3);
+}
+.fact dt {
+  font-size: var(--fs-meta);
+  font-weight: 600;
+  color: var(--c-text-2);
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fact dd {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--sp-2);
+}
+.factValue {
+  font-size: calc(19px * var(--scale));
+  font-weight: 700;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.factValue[data-today] {
+  color: var(--c-accent-ink);
+}
+.factSub {
+  font-size: var(--fs-meta);
+  color: var(--c-text-2);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 推しがまだいないときの案内 */
+.prompt {
+  font-size: var(--fs-sm);
+  color: var(--c-text-2);
+  line-height: 1.7;
+  padding: var(--sp-1) 0 var(--sp-3);
+}
+/* 記録の操作（2つ並び） */
+.quick {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-2);
+  margin: var(--sp-4) var(--gutter) 0;
+}
+.padX {
+  padding-left: var(--gutter);
+  padding-right: var(--gutter);
 }

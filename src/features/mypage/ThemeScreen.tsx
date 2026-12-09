@@ -9,7 +9,7 @@ import s from './theme.module.css';
 export function ThemeScreen() {
   const { settings, update } = useSettings();
   const dir = useDirectoryIndex();
-  const { data: oshi } = useQuery((r) => r.oshi.list(), []);
+  const { data: oshi } = useQuery((r) => r.oshi.list(), [], ['oshi']);
   const main = (oshi ?? []).find((o) => o.level === 'main' && o.targetType === 'member');
   const mainMember = dir.member(main?.targetId);
 
@@ -28,7 +28,7 @@ export function ThemeScreen() {
         <Preview />
       </div>
 
-      <Section title="おすすめ" label="PRESET">
+      <Section title="おすすめ">
         <div className={s.presets} role="radiogroup" aria-label="おすすめのテーマ">
           {THEME_PRESETS.map((p) => {
             const on = p.setting.base === base && p.setting.accent === accent;
@@ -48,7 +48,7 @@ export function ThemeScreen() {
         </div>
       </Section>
 
-      <Section title="地の色" label="BASE">
+      <Section title="地の色">
         <ChipGroup<BaseMode>
           label="地の色"
           wrap
@@ -61,11 +61,7 @@ export function ThemeScreen() {
         />
       </Section>
 
-      <Section
-        title="アクセントの色"
-        label="ACCENT"
-        note="選択中のタブ、推し登録、大事な数字など、決まった場所だけに使います。"
-      >
+      <Section title="アクセントの色" note="選択中のタブ、推し登録、大事な数字など、決まった場所だけに使います。">
         <div className={s.accents} role="radiogroup" aria-label="アクセントの色">
           {accentOptions.map((a) => (
             <button key={a.id} type="button" role="radio" aria-checked={accent === a.id} className={s.accent} onClick={() => setTheme({ base, accent: a.id })}>
@@ -76,13 +72,13 @@ export function ThemeScreen() {
         </div>
         <p className={s.note}>
           {mainMember
-            ? `「推しカラー」は最推し（${mainMember.name}・${mainMember.color.name}）のメンバーカラーに合わせます。`
-            : '「推しカラー」は最推しのメンバーカラーに合わせます。最推しがいないときは標準の色になります。'}
+            ? `「推しカラー」は最推しのメンバー（${mainMember.name}・${mainMember.color.name}）のメンバーカラーに合わせます。`
+            : '「推しカラー」は最推しのメンバーのメンバーカラーに合わせます。最推しのメンバーがいないときは標準の色になります。'}
           {accent === 'oshi' && mainMember && ` いまは「${accentLabel(accentFromColorName(mainMember.color.name))}」です。`}
         </p>
       </Section>
 
-      <Section title="文字の大きさ" label="TEXT">
+      <Section title="文字の大きさ">
         <Field label="本文の大きさ" hint="「大きめ」は全体の文字を約1.1倍にします。">
           <ChipGroup<'standard' | 'large'>
             label="文字の大きさ"

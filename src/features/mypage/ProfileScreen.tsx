@@ -1,47 +1,83 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useNavigate } from 'react-router';
+import { useTabNav } from '../../app/TabNav';
 import {
+  Badge,
   Button,
-  ButtonRow,
   Field,
   FormBody,
   FormGroup,
   KeyValueList,
-  Loading,
   Monogram,
   Notice,
+  QueryView,
   Screen,
   Section,
   Select,
   SubmitBar,
   TextArea,
   TextInput,
+  useLeaveGuard,
   useToast,
 } from '../../components';
+import { useRegion } from '../../app/region';
 import { useMutation, useQuery } from '../../data/RepositoryProvider';
-import { PREFECTURES, prefectureName } from '../../domain/area';
+import { readableOn } from '../../design/themes';
+import { prefectureName } from '../../domain/area';
 import { formatDateDot, todayISO } from '../../domain/date';
 import type { UserProfile } from '../../domain/types';
+import { hasDraft as hasDraftOf, useDraft } from '../../hooks/useDraft';
 import { AVATAR_COLORS, otakuHistory } from './shared';
 import s from './mypage.module.css';
 
+/** 入力途中のプロフィールの保存場所（useDraft のキー） */
+const DRAFT_KEY = 'profile';
+/** 保存していない入力の続きがあるか（あれば編集の画面から始める） */
+const hasDraft = () => hasDraftOf(DRAFT_KEY);
+
 export function ProfileScreen() {
-  const { data: profile } = useQuery((r) => r.user.getProfile(), []);
-  const [editing, setEditing] = useState(false);
+  const q = useQuery((r) => r.user.getProfile(), [], ['profile']);
+  const navigate = useNavigate();
+  const edit = () => navigate('/mypage/profile/edit');
+  const [resume] = useState(hasDraft);
 
   return (
     <Screen
       title="プロフィール"
       back
-      noTabBar={editing}
       actions={
-        !editing && profile ? (
-          <Button variant="text" size="sm" onClick={() => setEditing(true)}>
-            編集
+        q.data ? (
+          <Button variant="text" onClick={edit}>
+            編集する
           </Button>
         ) : undefined
       }
     >
-      {!profile ? <Loading /> : editing ? <ProfileForm profile={profile} onDone={() => setEditing(false)} /> : <ProfileView profile={profile} onEdit={() => setEditing(true)} />}
+      {resume && (
+        <Notice kind="info" title="保存していない入力の続きがあります">
+          <Button variant="text" onClick={edit}>
+            続きを入力する
+          </Button>
+        </Notice>
+      )}
+      <QueryView state={q} what="プロフィール">
+        {(profile) => <ProfileView profile={profile} onEdit={edit} />}
+      </QueryView>
+    </Screen>
+  );
+}
+
+/** プロフィールの編集（下のタブを出さない別の画面） */
+export function ProfileEditScreen() {
+  const q = useQuery((r) => r.user.getProfile(), [], ['profile']);
+  const navigate = useNavigate();
+  const tabNav = useTabNav();
+  const leave = () => (tabNav ? tabNav.back('/mypage/profile') : navigate('/mypage/profile', { replace: true }));
+  return (
+    <Screen title="プロフィールを編集" back="/mypage/profile">
+      <QueryView state={q} what="プロフィール">
+        {(profile) => <ProfileForm profile={profile} onDone={leave} />}
+      </QueryView>
     </Screen>
   );
 }
@@ -54,11 +90,21 @@ function ProfileView({ profile, onEdit }: { profile: UserProfile; onEdit: () => 
       <div className={s.profile}>
         <Monogram name={profile.nickname || '？'} color={profile.avatarColor} size="xl" />
         <div className={s.profileText}>
-          <p className={s.nickname}>{profile.nickname || '名前なし'}</p>
+          <p className={s.nameLine}>
+            <span className={s.nickname}>{profile.nickname || '名前なし'}</span>
+            {profile.isSample && <Badge tone="muted">見本</Badge>}
+          </p>
           {profile.handle && <p className={s.handle}>@{profile.handle}</p>}
         </div>
       </div>
-      <Section title="基本情報" label="PROFILE">
+      {profile.isSample && (
+        <div className={s.pad}>
+          <Notice kind="info" title="見本のプロフィールです">
+            あなたの情報ではありません。編集すると自分のプロフィールになります。
+          </Notice>
+        </div>
+      )}
+      <Section title="基本情報">
         <KeyValueList
           items={[
             { k: 'ニックネーム', v: profile.nickname || '—' },
@@ -70,47 +116,86 @@ function ProfileView({ profile, onEdit }: { profile: UserProfile; onEdit: () => 
         />
         <div className={s.actions}>
           <Button variant="secondary" icon="edit" block onClick={onEdit}>
-            プロフィールを編集
+            プロフィールを編集する
           </Button>
         </div>
         <Notice title="プロフィールはこの端末の中だけに保存されます" kind="info">
-          ほかの人に公開する機能はありません。アカウントを作ってほかの端末と同期する機能は未実装です。
+          ほかの人には公開されません。ほかの端末との同期は、まだできません。
         </Notice>
       </Section>
     </>
   );
 }
 
+/** 比べる項目（入力の途中で変わったか） */
+function sameProfile(a: UserProfile, b: UserProfile): boolean {
+  return (
+    a.nickname === b.nickname &&
+    a.handle === b.handle &&
+    a.bio === b.bio &&
+    (a.prefectureId ?? '') === (b.prefectureId ?? '') &&
+    (a.otakuSince ?? '') === (b.otakuSince ?? '') &&
+    a.avatarColor === b.avatarColor
+  );
+}
+
 function ProfileForm({ profile, onDone }: { profile: UserProfile; onDone: () => void }) {
   const toast = useToast();
-  const [form, setForm] = useState<UserProfile>(profile);
-  const [error, setError] = useState<string>();
-  const save = useMutation((r, p: UserProfile) => r.user.saveProfile(p));
-  useEffect(() => setForm(profile), [profile]);
-  const set = <K extends keyof UserProfile>(k: K, v: UserProfile[K]) => setForm((f) => ({ ...f, [k]: v }));
+  const { prefectures } = useRegion();
+  const draft = useDraft<UserProfile>(DRAFT_KEY, profile);
+  const form = draft.value ?? profile;
+  const [nameError, setNameError] = useState<string>();
+  const [handleError, setHandleError] = useState<string>();
+  const save = useMutation((r, p: UserProfile) => r.user.saveProfile(p), ['profile']);
+  const dirty = !sameProfile(form, profile);
+  const guard = useLeaveGuard(dirty, { onDiscard: draft.clear });
+  const set = <K extends keyof UserProfile>(k: K, v: UserProfile[K]) => draft.setValue((f) => ({ ...f, [k]: v }));
 
   const submit = async () => {
     const nickname = form.nickname.trim();
-    if (!nickname) {
-      setError('ニックネームを入れてください');
-      return;
-    }
     const handle = form.handle.trim().replace(/^@/, '');
-    if (handle && !/^[a-zA-Z0-9_]{1,20}$/.test(handle)) {
-      setError(undefined);
-      toast('ユーザーIDは半角の英数字と _ で20字までです');
+    const nErr = nickname ? undefined : 'ニックネームを入れてください';
+    const hErr = !handle || /^[a-zA-Z0-9_]{1,20}$/.test(handle) ? undefined : '半角の英数字と _ で、20字までにしてください';
+    setNameError(nErr);
+    setHandleError(hErr);
+    if (nErr || hErr) return;
+    try {
+      await save.run({ ...form, nickname, handle, bio: form.bio.trim() });
+    } catch {
+      toast('保存できませんでした。もう一度お試しください');
       return;
     }
-    await save.run({ ...form, nickname, handle, bio: form.bio.trim() });
+    draft.clear();
+    guard.allowLeave();
     toast('プロフィールを保存しました');
     onDone();
   };
 
+  // やめる：変更があれば、離れる前の確認が出る（捨てると続きも消える）
+  const cancel = onDone;
+
   return (
     <FormBody onSubmit={submit}>
+      {guard.element}
+      {draft.restored && <Notice kind="info" title="保存していない入力の続きです" />}
+      {profile.isSample && !draft.restored && (
+        <Notice kind="info" title="見本のプロフィールを書きかえます">
+          保存すると、あなたのプロフィールになります。
+        </Notice>
+      )}
       <FormGroup title="名前">
-        <TextInput label="ニックネーム" required value={form.nickname} maxLength={20} error={error} onValue={(v) => set('nickname', v)} autoComplete="nickname" />
-        <TextInput label="ユーザーID" value={form.handle} maxLength={21} hint="半角の英数字と _（20字まで）" onValue={(v) => set('handle', v)} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+        <TextInput label="ニックネーム" required value={form.nickname} maxLength={20} error={nameError} onValue={(v) => set('nickname', v)} autoComplete="nickname" />
+        <TextInput
+          label="ユーザーID"
+          value={form.handle}
+          maxLength={21}
+          hint="半角の英数字と _（20字まで）"
+          error={handleError}
+          onValue={(v) => set('handle', v)}
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
+        />
         <Field label="アイコンの色">
           <div className={s.colorGrid} role="radiogroup" aria-label="アイコンの色">
             {AVATAR_COLORS.map((c) => (
@@ -121,7 +206,7 @@ function ProfileForm({ profile, onDone }: { profile: UserProfile; onDone: () => 
                 aria-checked={form.avatarColor === c.value}
                 aria-label={c.label}
                 className={s.colorBtn}
-                style={{ background: c.value, color: c.value === '#111111' ? '#fff' : '#111' }}
+                style={{ background: c.value, color: readableOn(c.value) }}
                 onClick={() => set('avatarColor', c.value)}
               />
             ))}
@@ -133,21 +218,19 @@ function ProfileForm({ profile, onDone }: { profile: UserProfile; onDone: () => 
           label="よく行く地域"
           value={form.prefectureId ?? ''}
           placeholder="選ばない"
-          options={PREFECTURES.map((p) => ({ value: p.id, label: p.name }))}
+          options={prefectures.map((p) => ({ value: p.id, label: p.name }))}
           onValue={(v) => set('prefectureId', v || undefined)}
         />
         <TextInput label="推し活を始めた日" type="date" value={form.otakuSince ?? ''} max={todayISO()} onValue={(v) => set('otakuSince', v || undefined)} />
         <TextArea label="ひとこと" value={form.bio} maxLength={100} hint="100字まで" onValue={(v) => set('bio', v)} />
       </FormGroup>
       <SubmitBar>
-        <ButtonRow>
-          <Button variant="secondary" onClick={onDone}>
-            やめる
-          </Button>
-          <Button type="submit" disabled={save.pending}>
-            保存する
-          </Button>
-        </ButtonRow>
+        <Button variant="secondary" onClick={cancel}>
+          やめる
+        </Button>
+        <Button type="submit" disabled={save.pending}>
+          保存する
+        </Button>
       </SubmitBar>
     </FormBody>
   );

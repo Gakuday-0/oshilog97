@@ -27,6 +27,7 @@ import type { Account, Agency, AppSettings, AttendanceRecord, Cheki, Expense, Gr
 import { kanaRow, normalizeForSearch } from '../../domain/format';
 import { PREFECTURES } from '../../domain/area';
 import { isCurrentMemberOf, wasMemberOf } from '../../domain/member';
+import { daysUntilBirthday } from '../../domain/date';
 import { StorageFullError } from '../errors';
 import { AGENCIES, GROUPS, MEMBERS, VENUES } from './seedDirectory';
 import { FEATURES, NEWS } from './seedContent';
@@ -310,7 +311,7 @@ export function createMockRepositories(
   });
 
   const filterGroups = (q?: DirectoryQuery) =>
-    GROUPS.filter((g) => prefOk(q, groupPrefs(g)) && rowOk(q, g.kana) && matches(q?.q, g.name, g.kana, ...g.genres)).sort(byKana);
+    GROUPS.filter((g) => (!q?.agencyId || g.agencyId === q.agencyId) && prefOk(q, groupPrefs(g)) && rowOk(q, g.kana) && matches(q?.q, g.name, g.kana, ...g.genres)).sort(byKana);
   const filterMembers = (q?: MemberQuery) =>
     MEMBERS.filter((m) => {
       if (q?.groupId) {
@@ -318,6 +319,9 @@ export function createMockRepositories(
       } else if (!q?.includeGraduated && m.status === 'graduated') return false;
       if (!prefOk(q, memberPrefs(m))) return false;
       if (!rowOk(q, m.kana)) return false;
+      if (q?.birthdayWithin) {
+        if (!m.birthday || daysUntilBirthday(q.birthdayWithin.from, m.birthday.month, m.birthday.day) > q.birthdayWithin.days) return false;
+      }
       const groupNames = m.affiliations.map((a) => groupById.get(a.groupId)?.name);
       return matches(q?.q, m.name, m.kana, ...groupNames, m.color.name, ...(m.formerNames ?? []).flatMap((f) => [f.name, f.kana]));
     }).sort(byKana);

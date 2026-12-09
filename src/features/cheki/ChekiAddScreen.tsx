@@ -1,23 +1,44 @@
-import { useState, type ChangeEvent } from 'react';
-import { useNavigate } from 'react-router';
-import { chekiSrc, Icon, Notice, Screen } from '../../components';
-import { todayISO } from '../../domain/date';
+import { useMemo, useState, type ChangeEvent } from 'react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
+import { Icon, Notice, Screen, placeholderSrc } from '../../components';
+import { useQuery } from '../../data/RepositoryProvider';
+import { formatDateDot, todayISO } from '../../domain/date';
 import { fileToDataUrl } from '../../lib/platform';
-import { DEFAULT_EDIT, setDraft, type ChekiDraft } from './draftStore';
+import { DEFAULT_EDIT, getDraft, markFlowDone, setDraft, setDraftForm, type ChekiCarry, type ChekiDraft } from './draftStore';
+import { useAddFlowGuard } from './flowGuard';
 import { Pad, Steps } from './parts';
 import s from './cheki.module.css';
 
 /** チェキを追加：撮影する／写真から選ぶ／見本の画像で試す */
 export function ChekiAddScreen() {
   const navigate = useNavigate();
+  const location = useLocation();
+  /** 「続けて追加」のときの、前のチェキの情報 */
+  const carry = (location.state as { carry?: ChekiCarry } | null)?.carry;
+  /** 参戦記録の詳細の「チェキをアルバムに追加」から来たとき：その記録につないで始める */
+  const [params] = useSearchParams();
+  const recordId = params.get('recordId') || undefined;
+  const record = useQuery((r) => (recordId ? r.activity.getRecord(recordId) : Promise.resolve(undefined)), [recordId], ['activity']);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 編集の画面から戻ってきたとき：前に選んだ画像がある
+  const existing = useMemo(() => getDraft(), []);
+  const guard = useAddFlowGuard(!!existing);
 
   const start = (image: string, source: ChekiDraft['source']) => {
-    if (!setDraft({ image, source, edit: { ...DEFAULT_EDIT } })) {
+    const next: ChekiDraft = { image, source, edit: { ...DEFAULT_EDIT } };
+    // 続けて追加：前のチェキの情報で始める
+    const keepCarry = carry ?? existing?.carry;
+    if (keepCarry) next.carry = keepCarry;
+    const fromRecord = recordId ?? existing?.recordId;
+    if (fromRecord) next.recordId = fromRecord;
+    // 新しく始めるときは、前の流れの入力欄を残さない（画像を選び直すだけなら入力は残す）
+    if (!existing) setDraftForm(null);
+    if (!setDraft(next)) {
       setError('画像が大きすぎて一時保存できませんでした。別の画像を選んでください。');
       return;
     }
+    markFlowDone(false);
     navigate('/cheki/new/edit');
   };
 
@@ -30,24 +51,51 @@ export function ChekiAddScreen() {
     try {
       start(await fileToDataUrl(file, 1600), source);
     } catch {
-      setError('この画像は読み込めませんでした。HEIC など、一部の形式にはまだ対応していません。');
+      setError('この画像は読み込めませんでした。別の写真を選んでください（iPhone の HEIC 形式など、読み込めない形式があります）。');
     } finally {
       setBusy(false);
     }
   };
 
-  const useSample = () => {
+  const trySample = () => {
     const seed = `placeholder:sample-${Date.now().toString(36)}`;
     const colors: Record<string, string> = { a: '#2A55D4', b: '#22A6D9' };
-    start(chekiSrc({ id: 'sample', image: seed, memberIds: ['a', 'b'], takenOn: todayISO(), kind: 'two_shot' }, (id) => colors[id]), 'sample');
+    const src = placeholderSrc({ imageKey: seed, memberIds: ['a', 'b'], takenOn: todayISO(), kind: 'two_shot' }, (id) => colors[id]);
+    if (src) start(src, 'sample');
   };
 
   return (
     <Screen title="チェキを追加" back noTabBar>
       <Steps current={1} />
       <Pad>
-        <p className={s.lead}>チェキを写真に撮るか、端末の写真から選んでください。次の画面で向きや明るさを直せます。</p>
+        <p className={s.lead}>チェキを写真に撮るか、端末の写真から選んでください。次の画面で向きや明るさ、切り抜く位置を調整できます。</p>
+        {carry ? (
+          <p className={s.carryNote} role="status">
+            前のチェキの日付・会場・メンバー・参戦記録・イベント名を引き継ぎます。
+          </p>
+        ) : record.data ? (
+          <p className={s.carryNote} role="status">
+            この参戦記録につないで登録します。
+            <span className={s.carryRecord}>
+              <span className="num">{formatDateDot(record.data.date)}</span> {record.data.title}
+            </span>
+          </p>
+        ) : null}
         <ul className={s.sources}>
+          {existing && (
+            <li>
+              <button type="button" className={s.source} onClick={() => navigate('/cheki/new/edit')} disabled={busy}>
+                <span className={s.sourceIcon}>
+                  <Icon name="edit" />
+                </span>
+                <span className={s.sourceText}>
+                  <span className={s.sourceTitle}>選んだ画像の編集に戻る</span>
+                  <span className={s.sourceDesc}>前に選んだ画像で続けます。</span>
+                </span>
+                <Icon name="chevron" size={18} />
+              </button>
+            </li>
+          )}
           <li>
             <label className={s.source}>
               <input className={s.fileInput} type="file" accept="image/*" capture="environment" onChange={onFile('camera')} disabled={busy} />
@@ -75,7 +123,7 @@ export function ChekiAddScreen() {
             </label>
           </li>
           <li>
-            <button type="button" className={s.source} onClick={useSample} disabled={busy}>
+            <button type="button" className={s.source} onClick={trySample} disabled={busy}>
               <span className={s.sourceIcon}>
                 <Icon name="cheki" />
               </span>
@@ -97,10 +145,11 @@ export function ChekiAddScreen() {
             {error}
           </p>
         )}
-        <Notice title="カメラはブラウザーの機能で代用しています">
-          アプリのカメラ（Capacitor Camera）はまだ入れていません。いまは端末の「ファイルを選ぶ」画面を使います。iPhone・Android の実機で、撮影の画面が開くか、HEIC の写真や写真の向き（EXIF）、大きな画像が正しく扱えるかは未確認です。
+        <Notice title="いまは端末の写真から登録できます" kind="info">
+          撮影・写真の選択は、端末の標準の画面を使います。アプリのアルバムへ自動で取り込む機能はまだありません。
         </Notice>
       </Pad>
+      {guard.element}
     </Screen>
   );
 }

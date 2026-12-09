@@ -31,15 +31,16 @@ export function TextInput({ label, hint, error, onValue, required, ...rest }: In
 }
 
 /** 円の入力（数字だけ） */
-export function YenInput({ label, value, onValue, hint }: { label: string; value: number; onValue: (n: number) => void; hint?: ReactNode }) {
+export function YenInput({ label, value, onValue, hint, error, required }: { label: string; value: number; onValue: (n: number) => void; hint?: ReactNode; error?: string; required?: boolean }) {
   const id = useId();
   return (
-    <Field label={label} hint={hint} htmlFor={id}>
+    <Field label={label} hint={hint} error={error} htmlFor={id} required={required}>
       <div className={s.affix}>
         <span className={s.prefix}>¥</span>
         <input
           id={id}
           className={`${s.input} num`}
+          aria-invalid={!!error}
           inputMode="numeric"
           pattern="[0-9]*"
           value={value ? String(value) : ''}

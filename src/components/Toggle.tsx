@@ -11,9 +11,11 @@ export function ToggleRow({ label, description, checked, onChange, disabled }: {
         {description && <span className={s.desc}>{description}</span>}
       </label>
       <button id={id} type="button" role="switch" aria-checked={checked} className={s.toggle} disabled={disabled} onClick={() => onChange(!checked)}>
-        <span className={s.knob} />
-        <span className={s.state} aria-hidden>
-          {checked ? '入' : '切'}
+        <span className={s.track}>
+          <span className={s.knob} />
+          <span className={s.state} aria-hidden>
+            {checked ? '入' : '切'}
+          </span>
         </span>
       </button>
     </div>

@@ -33,7 +33,7 @@ URL に付けられるもの（確認用）：
 | `npm test` | 単体テスト（テーマの見やすさ・集計・データの窓口・見出しの区切り） |
 | `npm run build` | 組み立て（`dist/`） |
 | `npm run e2e` | 全画面を3つの小さいスマホの幅で開いて確かめる（先に `npm run build`） |
-| `node tests/e2e/flows.mjs` | 主な操作の流れ10件（先に `npm run build`） |
+| `node tests/e2e/flows.mjs` | 主な操作の流れ17件（先に `npm run build`） |
 | `npm run shots` | スクリーンショットを作り直す（`docs/screenshots/`。先に `npm run build`） |
 
 画面のテストは Playwright と Chromium が入っている前提（この環境には入っている）。

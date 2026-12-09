@@ -1,26 +1,40 @@
 import { useState } from 'react';
 import { Badge, Button, ButtonRow, ChipGroup, Field, List, ListRow, Notice, Screen, Section, Select, Sheet, useToast } from '../../components';
 import { useSettings } from '../../app/SettingsProvider';
-import { useMutation } from '../../data/RepositoryProvider';
-import { PREFECTURES } from '../../domain/area';
+import { useRegion } from '../../app/region';
+import { useMutation, useRepos } from '../../data/RepositoryProvider';
 import { todayISO } from '../../domain/date';
 import { downloadDataUrl } from '../../lib/platform';
-import { APP_STAGE, APP_VERSION, themeSummary } from './shared';
+import { StorageNotice } from './StorageNotice';
+import { APP_STAGE, APP_VERSION } from './shared';
 import s from './mypage.module.css';
 
 type Confirm = 'sample' | 'empty' | null;
 
+/** 記録を入れ替える書き込みのあとに読み直す札 */
+const USER_DATA_TAGS = ['oshi', 'cheki', 'activity', 'profile', 'account'] as const;
+
 export function SettingsScreen() {
   const { settings, update } = useSettings();
+  const { prefectures, allLabel } = useRegion();
+  const repos = useRepos();
   const toast = useToast();
   const [confirm, setConfirm] = useState<Confirm>(null);
-  const exportAll = useMutation((r) => r.user.exportAll());
-  const reset = useMutation((r, mode: 'sample' | 'empty') => r.user.reset(mode));
+  const [exporting, setExporting] = useState(false);
+  const reset = useMutation((r, mode: 'sample' | 'empty') => r.user.reset(mode), USER_DATA_TAGS);
 
+  // 書き出しは読むだけなので、ほかの画面を読み直さない（useMutation を使わない）
   const onExport = async () => {
-    const json = await exportAll.run();
-    downloadDataUrl(`data:application/json;charset=utf-8,${encodeURIComponent(json)}`, `oshilog97-${todayISO()}.json`);
-    toast('記録を書き出しました');
+    setExporting(true);
+    try {
+      const json = await repos.user.exportAll();
+      downloadDataUrl(`data:application/json;charset=utf-8,${encodeURIComponent(json)}`, `oshilog97-${todayISO()}.json`);
+      toast('書き出しました（チェキの画像は入っていません）');
+    } catch {
+      toast('書き出せませんでした。もう一度お試しください');
+    } finally {
+      setExporting(false);
+    }
   };
 
   const onReset = async () => {
@@ -32,22 +46,10 @@ export function SettingsScreen() {
 
   return (
     <Screen title="各種設定" back>
-      <Section title="表示" label="DISPLAY">
-        <List label="表示">
-          <ListRow title="テーマ" trailing={themeSummary(settings.theme)} to="/mypage/theme" />
-        </List>
-        <Field label="文字の大きさ">
-          <ChipGroup<'standard' | 'large'>
-            label="文字の大きさ"
-            wrap
-            value={settings.textSize}
-            options={[
-              { value: 'standard', label: '標準' },
-              { value: 'large', label: '大きめ' },
-            ]}
-            onChange={(v) => update({ textSize: v })}
-          />
-        </Field>
+      <StorageNotice />
+
+      {/* テーマと文字の大きさは「テーマ」の画面にまとめた（マイページから開く） */}
+      <Section title="表示" major label="DISPLAY">
         <Field label="カレンダーの週のはじまり">
           <ChipGroup<'sun' | 'mon'>
             label="週のはじまり"
@@ -63,25 +65,26 @@ export function SettingsScreen() {
         <Select
           label="名鑑で最初に出す地域"
           value={settings.defaultPrefectureId}
-          options={[{ value: 'all', label: '東海すべて' }, ...PREFECTURES.map((p) => ({ value: p.id, label: p.name }))]}
+          options={[{ value: 'all', label: allLabel }, ...prefectures.map((p) => ({ value: p.id, label: p.name }))]}
           onValue={(v) => update({ defaultPrefectureId: v })}
         />
       </Section>
 
-      <Section title="記録のデータ" label="DATA" note="記録はこの端末の中だけに保存されています。">
+      <Section title="記録のデータ" major label="DATA" note="記録はこの端末の中だけに保存されています。">
+        <Notice title="書き出したファイルから元に戻すことは、まだできません">バックアップの代わりにはなりません。チェキの画像も入りません。</Notice>
         <List label="記録のデータ">
-          <ListRow title="記録を書き出す（JSON）" meta="推し登録・参戦記録・支出・チェキ・プロフィール" onClick={onExport} />
+          <ListRow
+            title={exporting ? '書き出しています…' : 'データの書き出し（現在は復元不可）'}
+            meta="推し登録・参戦記録・支出・チェキの情報・プロフィールを1つのファイルに"
+            onClick={exporting ? undefined : onExport}
+          />
           <ListRow title="見本の記録に戻す" meta="いまの記録を消して、最初の見本の記録を入れ直します" onClick={() => setConfirm('sample')} />
           <ListRow title="記録をすべて消す" meta="見た目の設定は残ります" onClick={() => setConfirm('empty')} />
         </List>
-        <Notice title="読み込み（書き出したファイルから戻す）は未実装です">
-          アプリ版で端末にファイルとして保存する機能も未実装です（いまはブラウザーのダウンロードで保存します）。
-        </Notice>
       </Section>
 
-      <Section title="その他" label="OTHERS">
+      <Section title="その他">
         <List label="その他">
-          <ListRow title="このアプリについて" to="/mypage/about" />
           <li className={s.disabledLink}>
             <span>利用規約</span>
             <Badge tone="muted">準備中</Badge>
@@ -105,7 +108,7 @@ export function SettingsScreen() {
             : '推し登録・参戦記録・支出・チェキ・プロフィールをすべて消します。テーマなどの見た目の設定は残ります。'}
         </p>
         <p className={s.lead}>
-          <strong>元に戻せません。</strong>必要なら先に「記録を書き出す」で保存してください。
+          <strong>元に戻せません。</strong>書き出したファイルからも、いまは戻せません。
         </p>
         <ButtonRow>
           <Button variant="secondary" onClick={() => setConfirm(null)}>

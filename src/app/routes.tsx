@@ -29,7 +29,7 @@ import { RecordFormScreen } from '../features/activity/RecordFormScreen';
 import { ExpenseListScreen } from '../features/activity/ExpenseListScreen';
 import { ExpenseFormScreen } from '../features/activity/ExpenseFormScreen';
 import { MyPageScreen } from '../features/mypage/MyPageScreen';
-import { ProfileScreen } from '../features/mypage/ProfileScreen';
+import { ProfileEditScreen, ProfileScreen } from '../features/mypage/ProfileScreen';
 import { OshiListScreen } from '../features/mypage/OshiListScreen';
 import { ThemeScreen } from '../features/mypage/ThemeScreen';
 import { NotificationsScreen } from '../features/mypage/NotificationsScreen';
@@ -82,6 +82,7 @@ export const ROUTES: RouteDef[] = [
   // マイページ
   { path: '/mypage', title: 'マイページ', tab: 'mypage', Component: MyPageScreen },
   { path: '/mypage/profile', title: 'プロフィール', tab: 'mypage', Component: ProfileScreen },
+  { path: '/mypage/profile/edit', title: 'プロフィールを編集', tab: 'mypage', Component: ProfileEditScreen, hideTabBar: true },
   { path: '/mypage/oshi', title: '推し一覧', tab: 'mypage', Component: OshiListScreen },
   { path: '/mypage/theme', title: 'テーマ', tab: 'mypage', Component: ThemeScreen },
   { path: '/mypage/notifications', title: '通知', tab: 'mypage', Component: NotificationsScreen },

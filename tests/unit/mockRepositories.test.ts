@@ -165,6 +165,12 @@ describe('仮データのリポジトリ', () => {
     expect(b.members.map((m) => m.id)).toEqual(['m101']);
     expect(b.groups.map((g) => g.id)).toEqual(['g2']);
     expect((await r.directory.memberCounts(['g1']))['g1']).toBe(5);
+    expect((await r.directory.listGroups({ agencyId: 'a1' })).map((g) => g.id).sort()).toEqual(['g1', 'g4']);
+    expect(await r.directory.count('groups', { agencyId: 'a1' })).toBe(2);
+    const soon = await r.directory.listMembers({ birthdayWithin: { from: '2026-12-09', days: 31 } });
+    expect(soon.length).toBeGreaterThan(0);
+    expect(soon.length).toBeLessThan(all.length);
+    expect(soon.every((m) => m.birthday && (m.birthday.month === 12 ? m.birthday.day >= 9 : m.birthday.month === 1 && m.birthday.day <= 9))).toBe(true);
   });
   it('名鑑：地方で絞る（東海の外の地方は0件）', async () => {
     const r = make();

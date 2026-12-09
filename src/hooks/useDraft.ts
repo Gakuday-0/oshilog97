@@ -5,8 +5,19 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  * 誤って画面を離れたり、アプリが裏で閉じられたりしても、戻れば続きから入力できる。
  * 保存したら clear() で消す。
  */
+const draftKey = (key: string) => `oshilog97:draft:${key}`;
+
+/** 保存していない入力の続きがあるか */
+export function hasDraft(key: string): boolean {
+  try {
+    return sessionStorage.getItem(draftKey(key)) !== null;
+  } catch {
+    return false;
+  }
+}
+
 export function useDraft<T>(key: string, initial: T | undefined) {
-  const storageKey = `oshilog97:draft:${key}`;
+  const storageKey = draftKey(key);
   const read = (): T | undefined => {
     try {
       const raw = sessionStorage.getItem(storageKey);

@@ -41,3 +41,47 @@
   font-size: var(--fs-meta);
   color: var(--c-text-2);
 }
+.buttons {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  margin-top: var(--sp-4);
+}
+/* 最推しを替える前の確認 */
+.confirm {
+  padding-top: var(--sp-1);
+}
+.confirmTitle {
+  font-size: var(--fs-body);
+  font-weight: 700;
+  outline: none;
+}
+.confirmNote {
+  font-size: var(--fs-meta);
+  color: var(--c-text-2);
+  margin-top: var(--sp-2);
+  line-height: 1.6;
+}
+.changes {
+  margin-top: var(--sp-3);
+  border-top: var(--hairline) solid var(--c-line);
+}
+.changes li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-1) var(--sp-3);
+  padding: var(--sp-3) 0;
+  border-bottom: var(--hairline) solid var(--c-line);
+  font-size: var(--fs-body);
+}
+.changeWho {
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.changeTo {
+  flex: none;
+  font-weight: 700;
+}

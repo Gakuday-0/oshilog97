@@ -52,6 +52,8 @@ export interface BaseSpec {
   text3: string;
   line: string;
   rule: string;
+  /** 注意・エラー・消す操作の文字色（地の上で 4.5:1 以上） */
+  danger: string;
   statusBar: 'light' | 'dark';
 }
 
@@ -64,6 +66,7 @@ export const BASES: Record<BaseMode, BaseSpec> = {
     text3: '#6E6E6E',
     line: '#E2E2E0',
     rule: '#111111',
+    danger: '#C01F2B',
     statusBar: 'dark',
   },
   dark: {
@@ -74,6 +77,7 @@ export const BASES: Record<BaseMode, BaseSpec> = {
     text3: '#9A9A9A',
     line: '#2C2C2C',
     rule: '#F2F2F2',
+    danger: '#FF6B76',
     statusBar: 'light',
   },
 };
@@ -133,6 +137,7 @@ export function resolveTheme(setting: ThemeSetting, oshiColorName?: string): Res
       '--c-text-3': base.text3,
       '--c-line': base.line,
       '--c-rule': base.rule,
+      '--c-danger': base.danger,
       '--c-accent': accent.fill[m],
       '--c-on-accent': accent.onFill[m],
       '--c-accent-ink': accent.ink[m],

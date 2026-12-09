@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react';
-import { useLocation, useNavigate, useNavigationType } from 'react-router';
+import { useLocation, useMatches, useNavigate, useNavigationType } from 'react-router';
 import { TABS, tabOfPath, type TabId } from './tabs';
 
 /**
@@ -12,6 +12,8 @@ interface Entry {
   path: string;
   /** ほかのタブから来た画面なら、来た場所 */
   origin?: string;
+  /** 入力の画面（下のタブを隠す画面）。終わったら戻る先に残さない */
+  input?: boolean;
 }
 interface Ctx {
   back: (fallback?: string) => void;
@@ -23,12 +25,18 @@ interface Ctx {
 const TabNavContext = createContext<Ctx | null>(null);
 
 const rootOf = (tab: TabId) => TABS.find((t) => t.id === tab)?.path ?? '/';
-const historyIdx = () => (window.history.state as { idx?: number } | null)?.idx ?? 0;
+/** ルーターが作った履歴の位置。ルーターの外で作られた履歴（URL の # を直接変えたなど）は undefined */
+const historyIdx = () => {
+  const idx = (window.history.state as { idx?: unknown } | null)?.idx;
+  return typeof idx === 'number' ? idx : undefined;
+};
 
 export function TabNavProvider({ children }: { children: ReactNode }) {
   const location = useLocation();
   const navType = useNavigationType();
   const navigate = useNavigate();
+  const matches = useMatches();
+  const isInput = matches.some((m) => (m.handle as { hideTabBar?: boolean } | undefined)?.hideTabBar);
   const here = location.pathname + location.search;
   const stacks = useRef<Partial<Record<TabId, Entry[]>>>({});
   /** ブラウザーの履歴の位置 → その場所（navigate(-1) で行ける先を知るため） */
@@ -44,26 +52,34 @@ export function TabNavProvider({ children }: { children: ReactNode }) {
     const at = stack.findIndex((e) => e.path === here);
     if (tabSwitch.current) {
       // 下のタブで切り替えた：スタックはそのまま（初めてなら最初の画面）
-      if (at < 0) stack.push({ path: here });
+      if (at < 0) stack.push({ path: here, input: isInput });
     } else if (navType === 'POP') {
       // 戻る・進む（端末の戻るボタン）：その画面までスタックを戻す
       if (at >= 0) stack.splice(at + 1);
-      else stack.push({ path: here });
+      else stack.push({ path: here, input: isInput });
     } else if (navType === 'REPLACE') {
-      if (stack.length) stack[stack.length - 1] = { ...stack[stack.length - 1]!, path: here };
-      else stack.push({ path: here });
+      if (stack.length) stack[stack.length - 1] = { ...stack[stack.length - 1]!, path: here, input: isInput };
+      else stack.push({ path: here, input: isInput });
+      // 入力の流れ（チェキの追加：選ぶ → 編集 → 情報）を終えて詳細に置きかわったら、
+      // 下に残った流れの画面を外す（「戻る」で画像のない編集の画面に戻らない）
+      if (!isInput) {
+        let i = stack.length - 1;
+        while (i > 0 && stack[i - 1]!.input) stack.splice(--i, 1);
+      }
     } else if (from && fromTab !== tab) {
       // ほかのタブの画面から開いた（ホーム → メンバーなど）：来た場所を覚える
-      stacks.current[tab] = [{ path: here, origin: from }];
+      stacks.current[tab] = [{ path: here, origin: from, input: isInput }];
     } else if (at >= 0) {
       stack.splice(at + 1);
     } else {
-      stack.push({ path: here });
+      stack.push({ path: here, input: isInput });
     }
     tabSwitch.current = false;
-    byIdx.current.set(historyIdx(), here);
+    // ルーターが作った履歴だけを覚える（ほかの履歴へ navigate(-1) で戻ると、入力途中の確認で止められない）
+    const idx = historyIdx();
+    if (idx !== undefined) byIdx.current.set(idx, here);
     prev.current = here;
-  }, [here, location.pathname, navType]);
+  }, [here, location.pathname, navType, isInput]);
 
   const back = useCallback(
     (fallback?: string) => {
@@ -72,7 +88,8 @@ export function TabNavProvider({ children }: { children: ReactNode }) {
       const at = stack.findIndex((e) => e.path === here);
       const parent = at > 0 ? stack[at - 1]!.path : stack[Math.max(at, 0)]?.origin;
       const target = parent ?? fallback ?? rootOf(tab);
-      if (byIdx.current.get(historyIdx() - 1) === target) navigate(-1);
+      const idx = historyIdx();
+      if (idx !== undefined && idx > 0 && byIdx.current.get(idx - 1) === target) navigate(-1);
       else navigate(target, { replace: true });
     },
     [here, location.pathname, navigate],

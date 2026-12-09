@@ -5,7 +5,7 @@
  *  3. 横にはみ出さない（scrollWidth <= 幅）
  *  4. 下のタブ：出すべき画面で出て、入力の画面では出ない。タブの印が正しい
  *  5. 押せる部品（button / a / input / select）が、ほかのものに隠れていない（画面内に見えているもの）
- *  6. 押せる部品の大きさが 24px 以上（WCAG 2.2 の最低限。目標は 44px）
+ *  6. 押せる部品の大きさが 44px 以上（設計の決まり。押す範囲が外側の label・行なら、その大きさで見る）
  * 使い方: npm run build && node tests/e2e/routes.mjs
  */
 import { chromium, routeList, startPreview, urlFor } from './lib.mjs';
@@ -73,9 +73,12 @@ try {
             if (top.closest('header, nav[aria-label="メインメニュー"], [class*="stickyToolbar"], [class*="safeTop"], [class*="submitBar"]')) continue;
             bad.push(`${el.tagName.toLowerCase()}「${(el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 16)}」→${top.tagName.toLowerCase()}`);
           }
-          if (rect.height < 24 || rect.width < 24) {
+          // 押す範囲：外側の label（スイッチ・チェックの行）があれば、その大きさ
+          const hit = (el.closest('label') ?? el).getBoundingClientRect();
+          if (hit.height < 44 || hit.width < 44) {
             if (el.tagName === 'A' && cs.display === 'inline') continue; // 文中のリンクは対象外（WCAG の例外）
-            small.push(`${el.tagName.toLowerCase()}「${(el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 12)}」${Math.round(rect.width)}×${Math.round(rect.height)}`);
+            if (el.tagName === 'INPUT' && el.closest('[class*="stepper"]')) continue; // 数の入力欄は − ＋ と同じ高さの帯の中
+            small.push(`${el.tagName.toLowerCase()}「${(el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 12)}」${Math.round(hit.width)}×${Math.round(hit.height)}`);
           }
         }
         return { h1, overflow: document.documentElement.scrollWidth - vw, hasNav: !!nav, current, bad, small, notFound: /見つかりません|この画面はありません|画面を表示できませんでした/.test(document.body.innerText) };
