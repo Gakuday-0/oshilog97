@@ -38,7 +38,7 @@ export const ACCENTS: readonly AccentSpec[] = [
   { id: 'pink', label: 'ピンク', fill: { light: '#E0457F', dark: '#F27AA6' }, onFill: { light: '#111111', dark: '#111111' }, ink: { light: '#C02A63', dark: '#F590B5' } },
   { id: 'orange', label: 'オレンジ', fill: { light: '#EC7A1C', dark: '#F59A4A' }, onFill: { light: '#111111', dark: '#111111' }, ink: { light: '#B0510A', dark: '#F7A45E' } },
   { id: 'yellow', label: '黄', fill: { light: '#F5C400', dark: '#F7D23A' }, onFill: { light: '#111111', dark: '#111111' }, ink: { light: '#806600', dark: '#F7D23A' } },
-  { id: 'green', label: '緑', fill: { light: '#1E9A55', dark: '#3CC77A' }, onFill: { light: '#FFFFFF', dark: '#111111' }, ink: { light: '#167A43', dark: '#4FD488' } },
+  { id: 'green', label: '緑', fill: { light: '#1E9A55', dark: '#3CC77A' }, onFill: { light: '#111111', dark: '#111111' }, ink: { light: '#167A43', dark: '#4FD488' } },
   { id: 'aqua', label: '水色', fill: { light: '#22A6D9', dark: '#5CC6EE' }, onFill: { light: '#111111', dark: '#111111' }, ink: { light: '#0F6F96', dark: '#6FCFF2' } },
   { id: 'blue', label: '青', fill: { light: '#2A55D4', dark: '#6C8EF0' }, onFill: { light: '#FFFFFF', dark: '#111111' }, ink: { light: '#2A55D4', dark: '#8EA9F5' } },
   { id: 'purple', label: '紫', fill: { light: '#7A45C4', dark: '#A883E6' }, onFill: { light: '#FFFFFF', dark: '#111111' }, ink: { light: '#6E3BB8', dark: '#B697EB' } },
