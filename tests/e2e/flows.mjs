@@ -296,6 +296,51 @@ await step('戻る：ほかのタブから開いた画面の「戻る」は来�
   await page.waitForURL(/groups\/g1/, { timeout: 5000 });
 });
 
+await step('同じ参戦記録に2枚目のチェキをつなぐと、入りきらない分は「足す」が既定（2枚目の金額が消えない）', async (page, go) => {
+  // r19 のチェキ代 ¥7,500 のうち、ほかのチェキに入っていないのは ¥4,000
+  const addOne = async (expectAdd) => {
+    await go('/activity/records/r19');
+    await page.getByRole('link', { name: /この日のチェキをアルバムに追加/ }).click();
+    await page.getByRole('button', { name: /見本の画像で試す/ }).click();
+    await page.waitForURL(/#\/cheki\/new\/edit/);
+    await page.getByRole('button', { name: /次へ/ }).click();
+    await page.waitForURL(/#\/cheki\/new\/info/);
+    await page.getByText('参戦記録とつながっています').waitFor();
+    await page.getByRole('button', { name: /詳しい情報/ }).click();
+    await page.getByLabel('金額（1枚）').fill('3000');
+    const sw = page.getByRole('switch', { name: '参戦記録のチェキ代に足す' });
+    await sw.waitFor();
+    expect((await sw.getAttribute('aria-checked')) === String(expectAdd), `はじめの「足す」が ${expectAdd} でない`);
+    await page.getByRole('button', { name: '登録する' }).click();
+    await page.waitForURL(/#\/cheki\/(?!new)[^/?]+/);
+  };
+  // 1枚目：¥4,000 の空きに入る → 足さない
+  await addOne(false);
+  // 2枚目：空きは ¥1,000 → 足すのが既定（足して ¥10,500）
+  await addOne(true);
+  await go('/activity/records/r19');
+  await page.getByText('¥10,500').first().waitFor();
+});
+
+await step('参戦記録：推しが1人でも内訳を直せて、推し以外のメンバーとも撮った枚数を入れられる', async (page, go) => {
+  await go('/activity/records/r07/edit');
+  const sora = page.getByLabel('天野 そらが1人で写った枚数', { exact: true });
+  await sora.waitFor();
+  expect((await sora.inputValue()) === '3', '推しが1人なのに、はじめが全部その人になっていない');
+  // 3枚のうち2枚だけ推しと
+  await page.getByRole('button', { name: '天野 そらが1人で写った枚数を1つ減らす' }).click();
+  expect((await sora.inputValue()) === '2', '内訳を直せない');
+  // 推し以外の人（同じ日の出演グループのメンバー）とも1枚
+  await page.getByRole('button', { name: '推し以外のメンバーとも撮った' }).click();
+  await page.getByRole('group', { name: /内訳に足すメンバー/ }).getByRole('button', { name: '春日井りこ' }).click();
+  await page.getByRole('button', { name: '春日井 りこが1人で写った枚数を1つ増やす' }).click();
+  expect((await page.getByText(/内訳の合計/).textContent()).includes('3'), '内訳の合計が3枚でない');
+  await page.getByRole('button', { name: '保存する' }).click();
+  await page.waitForURL(/#\/activity\/records\/r07$/);
+  const counts = page.getByRole('list', { name: 'メンバーごとの枚数' });
+  await counts.getByRole('link', { name: '春日井 りこ' }).waitFor();
+});
+
 await step('アルバム：押しやすい「追加」の入口がある（44px 以上）', async (page, go) => {
   await go('/cheki');
   const add = page.locator('main').getByRole('link', { name: '追加' });

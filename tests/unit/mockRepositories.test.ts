@@ -309,6 +309,17 @@ describe('仮データのリポジトリ', () => {
     const mine = (await r.cheki.list()).filter((c) => [c1.id, c2.id, c3.id].includes(c.id));
     expect(summarize(lines, [], '2026-12-01', '2026-12-31', mine).byCategory.cheki).toBe(2500 + 500 + 1500);
   });
+  it('メンバーごとの先頭の数枚と枚数を、1回でまとめて引ける', async () => {
+    const r = make();
+    const f = await r.cheki.facets();
+    const ids = [...f.members.slice(0, 3).map((m) => m.memberId), null];
+    const got = await r.cheki.byMember(ids, { limit: 2 });
+    expect(got.map((x) => x.memberId)).toEqual(ids);
+    for (const x of got) {
+      expect(x.total).toBe(await r.cheki.count(x.memberId === null ? { noMember: true } : { memberId: x.memberId }));
+      expect(x.items.length).toBe(Math.min(2, x.total));
+    }
+  });
   it('アルバムのページ分け・枚数・絞り込みの候補', async () => {
     const r = make();
     const all = await r.cheki.list();

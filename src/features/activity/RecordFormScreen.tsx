@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import {
   Button,
@@ -232,11 +232,15 @@ function RecordForm({ recordId, title, initial, base, onReset }: { recordId?: st
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [JSON.stringify(v), tried]);
 
+  // 保存を2回押しても、1件だけ作る
+  const submitting = useRef(false);
   const submit = async () => {
+    if (submitting.current) return;
     setTried(true);
     const e = validate(v);
     setErrors(e);
     if (Object.keys(e).length) return;
+    submitting.current = true;
     const input: NewRecord = {
       ...v,
       title: v.title.trim(),
@@ -250,6 +254,7 @@ function RecordForm({ recordId, title, initial, base, onReset }: { recordId?: st
       toast(recordId ? '保存しました' : '参戦を記録しました');
       navigate(`/activity/records/${saved.id}`, { replace: true });
     } catch (err) {
+      submitting.current = false;
       toast(userMessage(err, '保存できませんでした。もう一度お試しください'));
     }
   };

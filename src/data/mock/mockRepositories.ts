@@ -642,6 +642,15 @@ export function createMockRepositories(
     cheki: {
       list: (o) => ok(page(state.chekis.filter((c) => chekiFilter(c, o)).sort(sortCheki), o)),
       count: (o) => ok(state.chekis.filter((c) => chekiFilter(c, o)).length),
+      byMember: (memberIds, o) => {
+        const all = state.chekis.filter((c) => chekiFilter(c, o)).sort(sortCheki);
+        return ok(
+          memberIds.map((memberId) => {
+            const hits = all.filter((c) => (memberId === null ? c.memberIds.length === 0 : c.memberIds.includes(memberId)));
+            return { memberId, items: hits.slice(0, o.limit), total: hits.length };
+          }),
+        );
+      },
       facets: () => {
         const members = new Map<ID, number>();
         const months = new Map<string, number>();

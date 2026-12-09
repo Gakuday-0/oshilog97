@@ -124,11 +124,12 @@ export function DirectoryScreen() {
     saveShown(key, n);
   };
 
-  // 読んだ分は覚えておき、「もっと見る」では続きの分だけを読む
-  const acc = useRef<DirData | null>(null);
+  // 読んだ分は覚えておき、「もっと見る」では続きの分だけを読む。
+  // それ以外の読み直し（もう一度読む・名鑑の更新・画面に戻ったとき）は、件数も中身も最初から読み直す
+  const acc = useRef<(DirData & { shown: number }) | null>(null);
   const state = useQuery<DirData>(
     async (r) => {
-      const prev = acc.current?.key === key ? acc.current : undefined;
+      const prev = acc.current?.key === key && shown > acc.current.shown ? acc.current : undefined;
       const have = prev ? prev.items.slice(0, shown) : [];
       const total = prev ? prev.total : await r.directory.count(tab, query);
       const need = Math.min(shown, total) - have.length;
@@ -145,7 +146,7 @@ export function DirectoryScreen() {
       }
       dir.prime(batchOf(tab, more));
       const data: DirData = { key, tab, items: [...have, ...more], total, memberCounts };
-      acc.current = data;
+      acc.current = { ...data, shown };
       return data;
     },
     [key, shown],

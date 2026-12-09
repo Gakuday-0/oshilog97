@@ -2,6 +2,7 @@ import { Outlet, ScrollRestoration, useLocation, useMatches, useNavigate } from 
 import { Icon } from '../components';
 import { TABS, tabOfPath, type TabId } from './tabs';
 import { TabNavProvider, useTabNav } from './TabNav';
+import { AndroidBack } from './AndroidBack';
 import s from './AppShell.module.css';
 
 interface Handle {
@@ -28,7 +29,10 @@ function Shell() {
   const onTab = (id: TabId, root: string) => {
     if (id === current) {
       // いま開いているタブをもう一度押したら、そのタブの最初の画面へ
-      if (location.pathname !== root) navigate(root);
+      if (location.pathname !== root) {
+        nav.markTabReset();
+        navigate(root);
+      }
       else window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
@@ -38,6 +42,7 @@ function Shell() {
 
   return (
     <>
+      <AndroidBack />
       <Outlet />
       <ScrollRestoration />
       {!hideTabBar && (

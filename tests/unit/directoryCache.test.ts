@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DirectoryCache, FRESH_MS } from '../../src/data/directoryCache';
 import type { Repositories } from '../../src/data/repositories';
 import type { Group } from '../../src/domain/types';
@@ -70,5 +70,23 @@ describe('名鑑の共有キャッシュ', () => {
     t.cache.get('groups', 'g1');
     await flush();
     expect(t.calls()).toBe(before);
+  });
+  it('引けなかったら、待ち時間のあとに画面へ知らせる（画面が引き直す）。「もう一度」ですぐ引き直せる', async () => {
+    vi.useFakeTimers();
+    try {
+      const t = setup(() => Promise.reject(new Error('通信できない')));
+      let told = 0;
+      t.cache.subscribe(() => (told += 1));
+      t.cache.get('groups', 'g1');
+      await vi.advanceTimersByTimeAsync(0);
+      const afterFail = told;
+      t.advance(2000);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(told).toBeGreaterThan(afterFail);
+      t.cache.retryFailed();
+      expect(t.cache.hasFailed('groups', 'g1')).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

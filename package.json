@@ -15,6 +15,7 @@
     "cap:sync": "npm run build && npx cap sync"
   },
   "dependencies": {
+    "@capacitor/app": "^8.1.2",
     "@capacitor/core": "^8.6.3",
     "@fontsource-variable/noto-sans-jp": "^5.3.2",
     "react": "^19.3.1",

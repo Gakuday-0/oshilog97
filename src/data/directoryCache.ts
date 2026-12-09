@@ -35,6 +35,8 @@ export class DirectoryCache {
   private scheduled = false;
   private version = 0;
   private listeners = new Set<() => void>();
+  /** 引けなかったあと、待ち時間が過ぎたら画面に知らせて引き直してもらう（次に表示が変わるのを待たない） */
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private repos: Repositories;
 
   constructor(repos: Repositories, now: () => number = Date.now) {
@@ -76,7 +78,10 @@ export class DirectoryCache {
     return this.failed[kind].has(id);
   }
 
-  /** 覚えた中身を捨てる（名鑑が更新されたと知らせを受けたときなど） */
+  /**
+   * 覚えた中身を古いことにする（名鑑の読み直し・名鑑が更新されたと知らせを受けたとき・長く閉じていた画面に戻ったとき）。
+   * 中身は残すので表示はそのまま。次に使うときに裏で引き直す。
+   */
   invalidate() {
     for (const k of KINDS) {
       this.fetchedAt[k].clear();
@@ -84,6 +89,15 @@ export class DirectoryCache {
       this.failed[k].clear();
     }
     this.notify();
+  }
+  /** 引けなかったものを、待ち時間を待たずに引き直す（「もう一度」・画面に戻ったとき） */
+  retryFailed() {
+    let any = false;
+    for (const k of KINDS) {
+      if (this.failed[k].size) any = true;
+      this.failed[k].clear();
+    }
+    if (any) this.notify();
   }
 
   /** 一覧などで読んだものを入れておく（同じものを引き直さない） */
@@ -147,11 +161,27 @@ export class DirectoryCache {
           const wait = Math.min(RETRY_MAX_MS, prev ? prev.wait * 2 : RETRY_MIN_MS);
           this.failed[kind].set(id, { retryAt: t + wait, wait });
         }
+      this.scheduleRetry();
     } finally {
       for (const k of KINDS) for (const id of want[k]) this.pending[k].delete(id);
       this.inflight -= 1;
       this.notify();
     }
+  }
+
+  /** いちばん早く引き直せる時刻に、画面へ知らせる（画面が get() し直して、引き直しが始まる） */
+  private scheduleRetry() {
+    let next = Infinity;
+    for (const k of KINDS) for (const f of this.failed[k].values()) next = Math.min(next, f.retryAt);
+    if (next === Infinity) return;
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = setTimeout(
+      () => {
+        this.retryTimer = undefined;
+        this.notify();
+      },
+      Math.max(0, next - this.now()),
+    );
   }
 
   private notify() {

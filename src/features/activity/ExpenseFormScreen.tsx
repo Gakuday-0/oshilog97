@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
   Button,
@@ -150,16 +150,21 @@ function ExpenseForm({ expenseId, title, initial, base, onReset }: { expenseId?:
     // 記録した月の支出管理へ（入力画面は履歴に残さない）
     navigate(`/activity/expenses?ym=${ym}`, { replace: true });
   };
+  // 保存を2回押しても、1件だけ作る
+  const submitting = useRef(false);
   const submit = async () => {
+    if (submitting.current) return;
     setTried(true);
     const e = validate(v);
     setErrors(e);
     if (Object.keys(e).length) return;
+    submitting.current = true;
     try {
       await save.run({ ...v, title: v.title.trim() }, draft.base);
       toast(expenseId ? '保存しました' : '支出を記録しました');
       done(v.date.slice(0, 7));
     } catch (err) {
+      submitting.current = false;
       toast(userMessage(err, '保存できませんでした。もう一度お試しください'));
     }
   };

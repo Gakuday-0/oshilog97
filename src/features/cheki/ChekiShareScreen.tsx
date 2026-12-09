@@ -38,7 +38,8 @@ function ShareBody({ c }: { c: Cheki }) {
   const [drawn, setDrawn] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
   /** 描き終えた画像（いまの設定のもの）。保存・共有はこれを使う */
-  const result = useRef<HTMLCanvasElement | null>(null);
+  /** いちばん新しい描画の結果と、そのときの設定（drawKey）。設定と合わないものは保存・共有に使わない */
+  const result = useRef<{ key: string; canvas: HTMLCanvasElement } | null>(null);
   /** 描く順番の番号。古い設定の描画があとから終わっても使わない */
   const drawSeq = useRef(0);
   // ファイル名に日付などを入れない（隠した情報がファイル名から分からないように）
@@ -62,13 +63,16 @@ function ShareBody({ c }: { c: Cheki }) {
   const payload = useMemo(() => buildSharePayload(facts, layout, show), [factsKey, layout, show]);
   const drawKey = JSON.stringify([image, c.edit, layout, payload.frameCaption, payload.lines]);
 
+  const keyNow = useRef(drawKey);
+  keyNow.current = drawKey;
   useEffect(() => {
-    if (!image || !canvas.current || !idx.ready) return;
-    // 描くたびに見えない画用紙に描き、いちばん新しい描画のときだけ画面に写す
+    // 設定が変わったら、描き始める前でも前の結果は使えなくする（描けないまま抜けても、古い画像を共有しない）
     const seq = ++drawSeq.current;
-    const off = document.createElement('canvas');
     setDrawn(false);
     result.current = null;
+    if (!image || !canvas.current || !idx.ready) return;
+    // 描くたびに見えない画用紙に描き、いちばん新しい描画のときだけ画面に写す
+    const off = document.createElement('canvas');
     drawShareCard(off, { image, edit: c.edit, layout, frameCaption: payload.frameCaption, lines: payload.lines }).then(
       () => {
         if (seq !== drawSeq.current || !canvas.current) return;
@@ -76,7 +80,7 @@ function ShareBody({ c }: { c: Cheki }) {
         view.width = off.width;
         view.height = off.height;
         view.getContext('2d')?.drawImage(off, 0, 0);
-        result.current = off;
+        result.current = { key: drawKey, canvas: off };
         setDrawError(false);
         setDrawn(true);
       },
@@ -85,24 +89,36 @@ function ShareBody({ c }: { c: Cheki }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drawKey, idx.ready]);
 
-  const toBlob = () => new Promise<Blob | null>((res) => (result.current ? result.current.toBlob(res, 'image/png') : res(null)));
-  const ready = drawn && !drawError;
+  /** いまの設定で描いた結果（無ければ null） */
+  const current = () => (result.current && result.current.key === keyNow.current ? result.current.canvas : null);
+  const toBlob = (cv: HTMLCanvasElement) => new Promise<Blob | null>((res) => cv.toBlob(res, 'image/png'));
+  const ready = drawn && !drawError && result.current?.key === drawKey;
 
   const save = () => {
     try {
-      if (!result.current) return;
-      downloadDataUrl(result.current.toDataURL('image/png'), filename);
+      const cv = current();
+      if (!cv) return;
+      downloadDataUrl(cv.toDataURL('image/png'), filename);
       toast('画像を保存しました（ダウンロード）');
     } catch {
       toast('画像を保存できませんでした');
     }
   };
   const share = async () => {
+    const cv = current();
+    if (!cv) return;
+    // 画像と文は、同じ設定（このときの drawKey）のものだけを一緒に渡す
+    const key = keyNow.current;
+    const text = payload.text;
     setBusy(true);
     try {
-      const blob = await toBlob();
+      const blob = await toBlob(cv);
+      if (keyNow.current !== key) {
+        toast('共有の内容が変わったので、やめました。もう一度押してください');
+        return;
+      }
       const file = blob ? new File([blob], filename, { type: 'image/png' }) : undefined;
-      const result = await shareContent({ title: 'チェキ', text: payload.text, file });
+      const result = await shareContent({ title: 'チェキ', text, file });
       const msg = { shared: '共有しました', copied: '共有の画面が使えないため、文をコピーしました', cancelled: '共有をやめました', unsupported: 'この端末では共有できません' }[result];
       toast(msg);
     } catch {

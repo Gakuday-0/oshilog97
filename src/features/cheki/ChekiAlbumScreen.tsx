@@ -335,13 +335,13 @@ function MemberView({ facets, filters, idx, params }: { facets: ChekiFacets; fil
   const ids = useMemo(() => [...facets.members.map((m) => m.memberId), ...(facets.noMember ? [NONE] : [])], [facets]);
   const sections = useQuery(
     async (r) => {
-      const rows = await Promise.all(
-        ids.map(async (id) => {
-          const q = toQuery({ ...filters, member: id });
-          const [items, total] = await Promise.all([r.cheki.list({ ...q, limit: STRIP_MAX }), r.cheki.count(q)]);
-          return { id, items, total };
-        }),
+      // メンバーごとの先頭の数枚と枚数を1回でまとめて引く（メンバーの数だけ通信しない）
+      const { memberId: _m, noMember: _n, ...q } = toQuery({ ...filters, member: undefined });
+      const got = await r.cheki.byMember(
+        ids.map((id) => (id === NONE ? null : id)),
+        { ...q, limit: STRIP_MAX },
       );
+      const rows = got.map((x) => ({ id: x.memberId ?? NONE, items: x.items, total: x.total }));
       // 0枚のメンバーは出さない。未設定はいちばん下
       return rows.filter((x) => x.total > 0).sort((a, b) => (a.id === NONE ? 1 : b.id === NONE ? -1 : b.total - a.total));
     },

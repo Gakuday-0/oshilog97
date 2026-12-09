@@ -9,7 +9,7 @@ export { Segmented } from './Segmented';
 export { SearchField } from './SearchField';
 export { Field, TextInput, YenInput, Stepper, Select, TextArea, FormBody, FormGroup, SubmitBar } from './Form';
 export { ToggleRow } from './Toggle';
-export { Sheet } from './Sheet';
+export { Sheet, closeTopSheet } from './Sheet';
 export { ToastProvider, useToast } from './Toast';
 export { EmptyState, Badge, Notice, Loading, NotFound, ErrorState, QueryView, StaleNotice } from './Feedback';
 export { useLeaveGuard } from './LeaveGuard';

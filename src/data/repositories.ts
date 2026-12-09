@@ -160,6 +160,12 @@ export interface ChekiRepository {
   list(opts?: ChekiListQuery): Promise<Cheki[]>;
   /** 条件に当たる枚数（limit・offset は見ない） */
   count(opts?: ChekiListQuery): Promise<number>;
+  /**
+   * メンバーごとの先頭の数枚と枚数を、1回でまとめて引く（アルバムのメンバー別。メンバーの数だけ通信しない）。
+   * memberIds に null を入れると「メンバー未設定」。月・タグなどの絞り込みは opts のものを使う。
+   * Supabase では1つの関数（RPC）で、メンバーごとに limit 件ずつ（window 関数）と件数を返す。
+   */
+  byMember(memberIds: (ID | null)[], opts: Omit<ChekiListQuery, 'memberId' | 'noMember' | 'limit' | 'offset'> & { limit: number }): Promise<{ memberId: ID | null; items: Cheki[]; total: number }[]>;
   /** アルバムの数字と絞り込みの候補 */
   facets(): Promise<ChekiFacets>;
   get(id: ID): Promise<Cheki | undefined>;

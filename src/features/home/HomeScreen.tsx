@@ -90,7 +90,7 @@ export function HomeScreen() {
   // 誕生日の欄の印（最推し・推し・気になる）
   const oshiLevelOf = new Map((oshiQ.data?.targets.oshi ?? []).filter((o) => o.targetType === 'member').map((o) => [o.targetId, o.level]));
 
-  // 記録をつける入口（推しがいれば最推しのすぐ下に置き、ほかの推しが多くても押し出されないように）
+  // 記録をつける入口（推しがいれば最推しの1件目のすぐ下に置き、ほかの推しが多くても押し出されないように）
   const quickActions = (
     <div className={`${s.quick} ${noOshi ? '' : s.quickIn}`} role="group" aria-label="記録をつける">
       <LinkButton to="/activity/records/new" variant="secondary" icon="plus" block>
@@ -110,10 +110,14 @@ export function HomeScreen() {
           if (featured.length === 0) return <p className={s.emptyLine}>登録した推しが名鑑に見つかりません。推し一覧で確かめてください。</p>;
           return (
             <>
-              {featured.map((v) => (
+              {/* 記録をつける入口は、最推しの1件目のすぐ下（最推しがメンバーとグループの2件あっても下がらない） */}
+              {featured.slice(0, 1).map((v) => (
                 <OshiPick key={v.entryId} v={v} />
               ))}
               {quickActions}
+              {featured.slice(1).map((v) => (
+                <OshiPick key={v.entryId} v={v} />
+              ))}
               {(others.length > 0 || oshiNews.length > 0) && (
                 <List label="そのほかの推しと、推しのニュース">
                   {others.map((v) => (

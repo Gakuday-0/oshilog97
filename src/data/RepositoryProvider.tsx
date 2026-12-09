@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { Repositories } from './repositories';
-import { DirectoryCache } from './directoryCache';
+import { DirectoryCache, FRESH_MS } from './directoryCache';
 
 /**
  * 読み込みの「札（タグ）」。書き込みのあと、関係する札の読み込みだけをやり直す。
@@ -46,8 +46,34 @@ const RepoContext = createContext<Ctx | null>(null);
 export function RepositoryProvider({ repos, children }: { repos: Repositories; children: ReactNode }) {
   const value = useMemo<Ctx>(() => {
     const versions = new TagVersions();
-    return { repos, versions, directory: new DirectoryCache(repos), invalidate: (tags) => versions.bump(tags) };
+    const directory = new DirectoryCache(repos);
+    return {
+      repos,
+      versions,
+      directory,
+      invalidate: (tags) => {
+        // 名鑑を読み直すときは、共有キャッシュの中身も古いことにする（一覧だけ新しく、名前の引き当ては古い、を防ぐ）
+        if (!tags || tags.includes('directory')) directory.invalidate();
+        versions.bump(tags);
+      },
+    };
   }, [repos]);
+  // 開いたまま長く離れていた画面に戻ったら、名鑑とお知らせを読み直す（裏で。表示はそのまま）。
+  // 引けずに待っている名鑑の中身は、戻ったらすぐ引き直す
+  useEffect(() => {
+    let hiddenAt: number | undefined;
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') {
+        hiddenAt = Date.now();
+        return;
+      }
+      value.directory.retryFailed();
+      if (hiddenAt !== undefined && Date.now() - hiddenAt > FRESH_MS) value.invalidate(['directory', 'content']);
+      hiddenAt = undefined;
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, [value]);
   return <RepoContext.Provider value={value}>{children}</RepoContext.Provider>;
 }
 
@@ -98,7 +124,8 @@ export function useQuery<T>(fn: (r: Repositories) => Promise<T>, deps: unknown[]
   );
   const [nonce, setNonce] = useState(0);
   const reload = useCallback(() => setNonce((n) => n + 1), []);
-  const [state, setState] = useState<Omit<QueryState<T>, 'reload'>>({ data: undefined, loading: true, error: undefined });
+  // data は、どの条件（deps）で読んだものかと一緒に持つ（条件が変わった描画で、前の条件の中身を出さないため）
+  const [state, setState] = useState<Omit<QueryState<T>, 'reload'> & { deps?: unknown[] }>({ data: undefined, loading: true, error: undefined });
   const fnRef = useRef(fn);
   fnRef.current = fn;
   const prevDeps = useRef<unknown[] | undefined>(undefined);
@@ -112,21 +139,30 @@ export function useQuery<T>(fn: (r: Repositories) => Promise<T>, deps: unknown[]
       !!prev &&
       ((prev.length === deps.length && prev.every((d, i) => Object.is(d, deps[i]))) || keep === true || (typeof keep === 'function' && keep(prev, deps)));
     prevDeps.current = deps;
+    const at = deps;
     setState((s) => (same ? { ...s, loading: true, error: undefined } : { data: undefined, loading: true, error: undefined }));
     fnRef
       .current(repos)
-      .then((data) => alive && setState({ data, loading: false, error: undefined }))
+      .then((data) => alive && setState({ data, loading: false, error: undefined, deps: at }))
       .catch(
         (error: unknown) =>
-          alive && setState((s) => ({ data: s.data, loading: false, error: error instanceof Error ? error : new Error(String(error)) })),
+          alive && setState((s) => ({ data: s.data, deps: s.deps, loading: false, error: error instanceof Error ? error : new Error(String(error)) })),
       );
     return () => {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [repos, version, nonce, tagKey, ...deps]);
-  return { ...state, reload };
+  // 条件が変わった最初の描画（読み直しの effect が動く前）でも、前の条件の中身は出さない
+  const { deps: loadedFor, ...rest } = state;
+  if (loadedFor && rest.data !== undefined && !sameDeps(loadedFor, deps)) {
+    const keep = opts?.keepPrevious;
+    const ok = keep === true || (typeof keep === 'function' && keep(loadedFor, deps));
+    if (!ok) return { data: undefined, loading: true, error: undefined, reload };
+  }
+  return { ...rest, reload };
 }
+const sameDeps = (a: unknown[], b: unknown[]) => a.length === b.length && a.every((d, i) => Object.is(d, b[i]));
 
 /** 書き込み。終わったら関係する札の読み込みをやり直す（tags を省くとすべて） */
 export function useMutation<A extends unknown[], R>(fn: (r: Repositories, ...args: A) => Promise<R>, tags?: readonly QueryTag[]) {
