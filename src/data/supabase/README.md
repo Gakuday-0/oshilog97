@@ -24,7 +24,7 @@
 | oshi | `oshi_entries` | `user_id` ごと。RLS で本人だけ |
 | cheki | `chekis` `cheki_members` ＋ Storage の `cheki-images` バケット | `image_key`・`thumb_key` は Storage のパス（表示用の URL は持たない）。`included_yen`（記録のチェキ代に入れた額）を持つ |
 | activity | `attendance_records` `attendance_groups` `attendance_members` `attendance_cheki_shots` `attendance_cheki_shot_members` `expenses` | `user_id` ごと |
-| user | `profiles` `user_settings` `migrations` | 会員情報は課金の仕組みと一緒に決める。`migrations` は端末からの移し替えの記録（D05） |
+| user | `profiles` `user_settings` `migrations` | 会員（プレミアム）かどうかは RevenueCat の権限 `premium` で見て、Supabase には持たない（2026/12/13 に有料会員を残すと決定）。`migrations` は端末からの移し替えの記録（D05） |
 
 ## 決めたデータの決まり
 
