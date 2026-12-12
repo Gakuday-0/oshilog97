@@ -113,3 +113,7 @@
   min-width: 3em;
   text-align: right;
 }
+
+.moreWrap {
+  margin: var(--sp-4) 0 0;
+}

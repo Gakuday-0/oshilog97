@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { useCallback, useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router';
 import {
   BarChart,
   Calendar,
@@ -10,7 +10,7 @@ import {
   List,
   ListHeading,
   ListRow,
-  Loading,
+  QueryView,
   Screen,
   Section,
   Segmented,
@@ -26,9 +26,19 @@ import { useSettings } from '../../app/SettingsProvider';
 import { useDirectoryIndex, type DirectoryIndex } from '../../hooks/useDirectoryIndex';
 import { formatDateDot, todayISO } from '../../domain/date';
 import { yen } from '../../domain/format';
-import { EXPENSE_CATEGORIES, categoryLabel, monthRange, monthlySeries, recordTotalYen, summarize, yearRange } from '../../domain/aggregate';
+import {
+  EXPENSE_CATEGORIES,
+  categoryLabel,
+  monthRange,
+  monthlySeries,
+  recordChekiTaken,
+  recordTotalYen,
+  summarize,
+  toExpenseLines,
+  yearRange,
+} from '../../domain/aggregate';
 import type { AttendanceRecord, ISODate } from '../../domain/types';
-import { DateBlock, HeroTotal, parseYm, shiftMonth, toYm, useActivityData, type ActivityData } from './shared';
+import { DateBlock, HeroTotal, TwoLines, linkedChekiCounts, parseYm, shiftMonth, toYm, useActivityData, useParamState, type ActivityData } from './shared';
 import s from './activity.module.css';
 
 type View = 'records' | 'summary' | 'calendar';
@@ -40,22 +50,14 @@ const VIEWS: { value: View; label: string }[] = [
 
 /** 推し活タブ：参戦記録の一覧・月/年の集計・カレンダー（表示は ?view= で覚える） */
 export function ActivityScreen() {
-  const [params, setParams] = useSearchParams();
+  const [params, setParam] = useParamState();
   const view = (VIEWS.some((v) => v.value === params.get('view')) ? params.get('view') : 'records') as View;
   const [addOpen, setAddOpen] = useState(false);
+  const closeAdd = useCallback(() => setAddOpen(false), []);
   const navigate = useNavigate();
-  const { data } = useActivityData();
+  const state = useActivityData();
   const dir = useDirectoryIndex();
   const today = todayISO();
-
-  const setParam = (patch: Record<string, string | null>) => {
-    const next = new URLSearchParams(params);
-    for (const [k, v] of Object.entries(patch)) {
-      if (v === null) next.delete(k);
-      else next.set(k, v);
-    }
-    setParams(next, { replace: true });
-  };
 
   return (
     <Screen
@@ -65,17 +67,19 @@ export function ActivityScreen() {
       actions={<HeaderButton icon="plus" label="記録を追加" onClick={() => setAddOpen(true)} />}
       toolbar={<Segmented label="表示の切り替え" options={VIEWS} value={view} onChange={(v) => setParam({ view: v === 'records' ? null : v })} />}
     >
-      {!data || !dir.ready ? (
-        <Loading />
-      ) : view === 'records' ? (
-        <RecordsView data={data} dir={dir} today={today} />
-      ) : view === 'summary' ? (
-        <SummaryView data={data} dir={dir} today={today} params={params} setParam={setParam} />
-      ) : (
-        <CalendarView data={data} dir={dir} today={today} params={params} setParam={setParam} />
-      )}
+      <QueryView state={state} what="推し活の記録">
+        {(data) =>
+          view === 'records' ? (
+            <RecordsView data={data} dir={dir} today={today} />
+          ) : view === 'summary' ? (
+            <SummaryView data={data} dir={dir} today={today} params={params} setParam={setParam} />
+          ) : (
+            <CalendarView data={data} dir={dir} today={today} params={params} setParam={setParam} />
+          )
+        }
+      </QueryView>
 
-      <Sheet open={addOpen} title="記録を追加" onClose={() => setAddOpen(false)}>
+      <Sheet open={addOpen} title="記録を追加" onClose={closeAdd}>
         <ul className={s.choice}>
           <li>
             <button type="button" className={s.choiceBtn} onClick={() => navigate('/activity/records/new')}>
@@ -103,12 +107,19 @@ export function ActivityScreen() {
   );
 }
 
+/** 一覧の補足（会場・チェキの枚数・金額）。金額はイベント名より目立たせない */
+function recordMeta(r: AttendanceRecord, dir: DirectoryIndex, taken: number): string {
+  return [dir.venue(r.venueId)?.name ?? r.venueName, taken ? `チェキ ${taken}枚` : null, yen(recordTotalYen(r))].filter(Boolean).join('・');
+}
+
 /* ---------------- 記録 ---------------- */
 function RecordsView({ data, dir, today }: { data: ActivityData; dir: DirectoryIndex; today: ISODate }) {
   const y = Number(today.slice(0, 4));
   const m = Number(today.slice(5, 7));
   const [from, to] = monthRange(y, m);
-  const month = summarize(data.records, data.expenses, from, to);
+  const month = summarize(data.records, data.expenses, from, to, data.chekis);
+  const linked = useMemo(() => linkedChekiCounts(data.chekis), [data.chekis]);
+  const taken = (r: AttendanceRecord) => recordChekiTaken(r, linked.get(r.id) ?? 0);
 
   const groups = useMemo(() => {
     const map = new Map<string, AttendanceRecord[]>();
@@ -121,29 +132,34 @@ function RecordsView({ data, dir, today }: { data: ActivityData; dir: DirectoryI
 
   return (
     <>
-      <Section title={`${m}月のまとめ`} label="THIS MONTH" more={{ to: '/activity?view=summary', text: '集計を見る' }}>
-        <HeroTotal label="支出" value={month.totalYen} />
+      <Section major title={`${m}月のまとめ`} label="THIS MONTH" more={{ to: '/activity?view=summary', text: `${m}月の集計` }}>
         <StatGrid cols={2}>
-          <Stat label="参戦" value={month.attendanceCount} unit="回" />
-          <Stat label="チェキ" value={month.chekiCount} unit="枚" />
+          <Stat label="参戦" value={month.attendanceCount} unit="回" accent />
+          <Stat label="撮影したチェキ" value={month.chekiCount} unit="枚" sub={`アルバム登録 ${month.albumCount}枚`} />
         </StatGrid>
+        <List label="支出">
+          <ListRow
+            to={`/activity/expenses?ym=${toYm(y, m)}`}
+            leading={<Icon name="card" />}
+            overline={`${m}月の支出`}
+            title={<span className="num">{yen(month.totalYen)}</span>}
+            trailing="支出の一覧"
+          />
+        </List>
       </Section>
 
-      <Section title="参戦記録" label="LOG">
+      <Section major title="参戦記録" label="LOG">
+        <div className={s.addBtn}>
+          <LinkButton to="/activity/records/new" icon="plus" block>
+            参戦を記録
+          </LinkButton>
+        </div>
         {groups.length === 0 ? (
-          <EmptyState
-            title="まだ記録がありません"
-            body="ライブに行った日を記録すると、チェキの枚数や使ったお金が自動でまとまります。"
-            action={
-              <LinkButton to="/activity/records/new" icon="plus">
-                参戦を記録
-              </LinkButton>
-            }
-          />
+          <EmptyState title="まだ記録がありません" body="ライブに行った日を記録すると、チェキの枚数や使ったお金が自動でまとまります。" />
         ) : (
           <List label="参戦記録">
             {groups.map(([ym, rs]) => {
-              const total = rs.reduce((a, r) => a + recordTotalYen(r), 0);
+              const n = rs.reduce((a, r) => a + taken(r), 0);
               return [
                 <ListHeading key={`h-${ym}`}>
                   <span className={s.monthHead}>
@@ -151,7 +167,7 @@ function RecordsView({ data, dir, today }: { data: ActivityData; dir: DirectoryI
                       {Number(ym.slice(0, 4))}年{Number(ym.slice(5, 7))}月
                     </span>
                     <span className={`${s.monthHeadSum} num`}>
-                      {rs.length}回・{yen(total)}
+                      {rs.length}回{n ? `・チェキ ${n}枚` : ''}
                     </span>
                   </span>
                 </ListHeading>,
@@ -160,21 +176,15 @@ function RecordsView({ data, dir, today }: { data: ActivityData; dir: DirectoryI
                     key={r.id}
                     to={`/activity/records/${r.id}`}
                     leading={<DateBlock date={r.date} />}
-                    title={r.title}
-                    meta={[dir.venue(r.venueId)?.name ?? r.venueName, r.chekiCount ? `チェキ ${r.chekiCount}枚` : null].filter(Boolean).join('・')}
-                    trailing={<span className="num">{yen(recordTotalYen(r))}</span>}
+                    wrap
+                    title={<TwoLines>{r.title}</TwoLines>}
+                    meta={recordMeta(r, dir, taken(r))}
                   />
                 )),
               ];
             })}
           </List>
         )}
-      </Section>
-
-      <Section title="支出管理" label="EXPENSES">
-        <List>
-          <ListRow to="/activity/expenses" leading={<Icon name="card" />} title="支出の一覧" meta="参戦記録の費用と、通販・配信などの支出をまとめて見る" />
-        </List>
       </Section>
     </>
   );
@@ -188,11 +198,12 @@ interface ParamProps {
 }
 
 function SummaryView({ data, dir, today, params, setParam }: { data: ActivityData; dir: DirectoryIndex; today: ISODate } & ParamProps) {
+  const openExpense=useNavigate();
   const period: Period = params.get('p') === 'year' ? 'year' : 'month';
   const { year, month } = parseYm(params.get('ym'), today);
   const [from, to] = period === 'month' ? monthRange(year, month) : yearRange(year);
-  const sum = summarize(data.records, data.expenses, from, to);
-  const series = period === 'year' ? monthlySeries(data.records, data.expenses, year) : [];
+  const sum = summarize(data.records, data.expenses, from, to, data.chekis);
+  const series = period === 'year' ? monthlySeries(data.records, data.expenses, year, data.chekis) : [];
   const todayYm = today.slice(0, 7);
   const isFuture = period === 'month' ? toYm(year, month) >= todayYm : year >= Number(today.slice(0, 4));
 
@@ -204,6 +215,7 @@ function SummaryView({ data, dir, today, params, setParam }: { data: ActivityDat
   };
 
   const catRows = EXPENSE_CATEGORIES.map((c) => ({ key: c.id, label: c.label, value: sum.byCategory[c.id] })).filter((r) => r.value > 0);
+  const hasMemberRows = sum.chekiByMember.length > 0 || sum.chekiUnassigned > 0;
 
   return (
     <>
@@ -236,16 +248,22 @@ function SummaryView({ data, dir, today, params, setParam }: { data: ActivityDat
           </button>
         </div>
 
-        <HeroTotal label={period === 'month' ? `${month}月の支出合計` : `${year}年の支出合計`} value={sum.totalYen} />
-        <StatGrid cols={2}>
+        <HeroTotal
+          label={period === 'month' ? `${month}月の支出合計` : `${year}年の支出合計`}
+          value={sum.totalYen}
+          to={`/activity/expenses?ym=${toYm(year, month)}`}
+          toText={period === 'month' ? '支出の一覧' : `${month}月の支出の一覧`}
+        />
+        <StatGrid cols={3}>
           <Stat label="参戦" value={sum.attendanceCount} unit="回" />
-          <Stat label="チェキ" value={sum.chekiCount} unit="枚" />
+          <Stat label="撮影した枚数" value={sum.chekiCount} unit="枚" />
+          <Stat label="アルバム登録" value={sum.albumCount} unit="枚" />
         </StatGrid>
       </div>
 
       {period === 'year' && (
-        <Section title="月ごとの支出" label="MONTHLY">
-          <BarChart
+        <Section title="月ごとの支出">
+          <BarChart onSelect={m=>setParam({p:null,ym:toYm(year,Number(m))})}
             label={`${year}年の月ごとの支出`}
             data={series.map((x) => ({ key: String(x.month), label: String(x.month), value: x.totalYen }))}
             highlight={year === Number(today.slice(0, 4)) ? String(Number(today.slice(5, 7))) : undefined}
@@ -254,18 +272,24 @@ function SummaryView({ data, dir, today, params, setParam }: { data: ActivityDat
         </Section>
       )}
 
-      <Section title="支出の内訳" label="BREAKDOWN">
-        {catRows.length ? <ShareBars rows={catRows} format={yen} /> : <p className={s.empty}>この期間の支出はありません。</p>}
+      <Section
+        major
+        title="支出の内訳"
+        label="BREAKDOWN"
+        more={{ to: `/activity/expenses?ym=${toYm(year, month)}`, text: period === 'month' ? '支出の一覧' : `${month}月の支出の一覧` }}
+        note="チェキは、参戦記録のチェキ代と、記録につないでいないアルバムのチェキの金額です（二重には数えません）。"
+      >
+        {catRows.length ? <ShareBars onSelect={cat=>openExpense(`/activity/expenses?ym=${toYm(year,month)}&cat=${cat}${period==='year'?'&p=year':''}`)} rows={catRows} format={yen} /> : <p className={s.empty}>この期間の支出はありません。</p>}
       </Section>
 
-      <Section title="グループ別の参戦" label="BY GROUP" note="1回の記録に複数のグループが出ていれば、それぞれに1回と数えます。">
+      <Section major title="グループ別の参戦" label="BY GROUP" note="1回の記録に複数のグループが出ていれば、それぞれに1回と数えます。">
         {sum.attendanceByGroup.length ? (
           <ol className={s.rankList}>
             {sum.attendanceByGroup.map((g, i) => (
               <li key={g.groupId} className={s.rank}>
                 <span className={`${s.rankNo} num`}>{i + 1}</span>
                 <Link to={`/directory/groups/${g.groupId}`} className={s.rankName}>
-                  <span>{dir.group(g.groupId)?.name ?? '（削除されたグループ）'}</span>
+                  <span>{dir.group(g.groupId)?.name ?? '（名鑑にないグループ）'}</span>
                 </Link>
                 <span className={`${s.rankValue} num`}>
                   {g.count}
@@ -279,8 +303,8 @@ function SummaryView({ data, dir, today, params, setParam }: { data: ActivityDat
         )}
       </Section>
 
-      <Section title="メンバー別のチェキ" label="BY MEMBER" note="記録の「推したメンバー」の先頭の人に枚数を付けています。">
-        {sum.chekiByMember.length ? (
+      <Section major title="メンバー別のチェキ" label="BY MEMBER" note="参戦記録の内訳と、アルバムのチェキ（記録につないでいないもの）から数えます。2人で写った1枚は、それぞれに1枚ずつ数えるので、合計は撮影した枚数より多くなることがあります。">
+        {hasMemberRows ? (
           <ol className={s.rankList}>
             {sum.chekiByMember.map((x, i) => {
               const mem = dir.member(x.memberId);
@@ -289,7 +313,7 @@ function SummaryView({ data, dir, today, params, setParam }: { data: ActivityDat
                   <span className={`${s.rankNo} num`}>{i + 1}</span>
                   <Link to={`/directory/members/${x.memberId}`} className={s.rankName}>
                     {mem && <Swatch color={mem.color.hex} label={`メンバーカラー ${mem.color.name}`} />}
-                    <span>{mem?.name ?? '（不明なメンバー）'}</span>
+                    <span>{mem?.name ?? '（名鑑にないメンバー）'}</span>
                   </Link>
                   <span className={`${s.rankValue} num`}>
                     {x.count}
@@ -298,6 +322,20 @@ function SummaryView({ data, dir, today, params, setParam }: { data: ActivityDat
                 </li>
               );
             })}
+            {sum.chekiUnassigned > 0 && (
+              <li className={s.rank}>
+                <span className={`${s.rankNo} num`} aria-hidden>
+                  —
+                </span>
+                <span className={s.rankName}>
+                  <span>メンバー未設定</span>
+                </span>
+                <span className={`${s.rankValue} num`}>
+                  {sum.chekiUnassigned}
+                  <small>枚</small>
+                </span>
+              </li>
+            )}
           </ol>
         ) : (
           <p className={s.empty}>この期間のチェキの記録はありません。</p>
@@ -321,25 +359,30 @@ function CalendarView({ data, dir, today, params, setParam }: { data: ActivityDa
         .filter((m): m is NonNullable<typeof m> => !!m && !!m.birthday),
     [data.oshi, dir],
   );
+  // 参戦記録につないでいない、金額の入ったアルバムのチェキ（支出に数える分）
+  const chekiLines = useMemo(() => toExpenseLines([], [], data.chekis, new Set(data.records.map((r) => r.id))), [data.chekis, data.records]);
 
   const marks = useMemo(() => {
     const out: Record<ISODate, DayMark[]> = {};
     const add = (d: ISODate, m: DayMark) => (out[d] = [...(out[d] ?? []), m]);
     for (const r of data.records) add(r.date, { kind: 'record' });
     for (const e of data.expenses) add(e.date, { kind: 'expense' });
+    for (const l of chekiLines) add(l.date, { kind: 'expense' });
     for (const m of oshiMembers) {
       const d = `${year}-${String(m.birthday!.month).padStart(2, '0')}-${String(m.birthday!.day).padStart(2, '0')}`;
       add(d, { kind: 'birthday', color: m.color.hex });
     }
     return out;
-  }, [data.records, data.expenses, oshiMembers, year]);
+  }, [data.records, data.expenses, chekiLines, oshiMembers, year]);
 
   const dayRecords = selected ? data.records.filter((r) => r.date === selected) : [];
   const dayExpenses = selected ? data.expenses.filter((e) => e.date === selected) : [];
+  const dayCheki = selected ? chekiLines.filter((l) => l.date === selected) : [];
   const dayBirthdays = selected
     ? oshiMembers.filter((m) => m.birthday!.month === Number(selected.slice(5, 7)) && m.birthday!.day === Number(selected.slice(8, 10)))
     : [];
-  const nothing = dayRecords.length + dayExpenses.length + dayBirthdays.length === 0;
+  const nothing = dayRecords.length + dayExpenses.length + dayCheki.length + dayBirthdays.length === 0;
+  const linked = useMemo(() => linkedChekiCounts(data.chekis), [data.chekis]);
 
   return (
     <>
@@ -357,7 +400,7 @@ function CalendarView({ data, dir, today, params, setParam }: { data: ActivityDa
       </div>
 
       {selected && (
-        <Section title={formatDateDot(selected)} label="DAY">
+        <Section major title={formatDateDot(selected)} label="DAY">
           {nothing ? (
             <p className={s.empty}>この日の記録はありません。</p>
           ) : (
@@ -382,9 +425,9 @@ function CalendarView({ data, dir, today, params, setParam }: { data: ActivityDa
                   to={`/activity/records/${r.id}`}
                   leading={<Icon name="log" />}
                   overline="参戦"
-                  title={r.title}
-                  meta={dir.venue(r.venueId)?.name ?? r.venueName}
-                  trailing={<span className="num">{yen(recordTotalYen(r))}</span>}
+                  wrap
+                  title={<TwoLines>{r.title}</TwoLines>}
+                  meta={recordMeta(r, dir, recordChekiTaken(r, linked.get(r.id) ?? 0))}
                 />
               ))}
               {dayExpenses.map((e) => (
@@ -393,13 +436,25 @@ function CalendarView({ data, dir, today, params, setParam }: { data: ActivityDa
                   to={`/activity/expenses/${e.id}/edit`}
                   leading={<Icon name="card" />}
                   overline={`支出・${categoryLabel(e.category)}`}
-                  title={e.title}
+                  wrap
+                  title={<TwoLines>{e.title}</TwoLines>}
                   trailing={<span className="num">{yen(e.amountYen)}</span>}
+                />
+              ))}
+              {dayCheki.map((l) => (
+                <ListRow
+                  key={l.key}
+                  to={`/cheki/${l.sourceId}`}
+                  leading={<Icon name="cheki" />}
+                  overline="支出・アルバムのチェキ"
+                  wrap
+                  title={<TwoLines>{l.title}</TwoLines>}
+                  trailing={<span className="num">{yen(l.amountYen)}</span>}
                 />
               ))}
             </List>
           )}
-          <div style={{ marginTop: 'var(--sp-4)' }}>
+          <div className={s.addBtn}>
             <LinkButton to={`/activity/records/new?date=${selected}`} variant="secondary" icon="plus" block>
               この日の参戦を記録
             </LinkButton>

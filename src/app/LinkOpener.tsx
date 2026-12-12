@@ -24,9 +24,12 @@ export function LinkOpenerProvider({ children }: { children: ReactNode }) {
               {linkLabel(target.link)}
             </p>
             <p style={{ fontSize: 'var(--fs-meta)', color: 'var(--c-text-2)', overflowWrap: 'anywhere', margin: '4px 0 0' }}>{target.link.url}</p>
-            <Notice title="仮データのリンクです" kind="info">
-              プロトタイプのため、リンク先はすべて example.com です。アプリ内ブラウザー（Capacitor の Browser）は未導入で、いまは端末のブラウザーで開きます。
-            </Notice>
+            {/^https?:\/\/([^/]+\.)?example\.com(\/|$)/.test(target.link.url) ? (
+              <Notice title="見本のリンクです" kind="info">
+                いまは見本のデータのため、公式のページではなく見本のページが開きます。
+              </Notice>
+            ) : null}
+            <p style={{ fontSize: 'var(--fs-meta)', color: 'var(--c-text-2)', margin: '8px 0 0' }}>端末のブラウザーで開きます。</p>
             <ButtonRow>
               <Button variant="secondary" onClick={close}>
                 やめる

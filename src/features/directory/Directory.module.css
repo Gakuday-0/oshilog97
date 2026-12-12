@@ -17,26 +17,91 @@
   font-size: var(--fs-meta);
   color: var(--c-text-2);
   min-height: var(--tap);
+  margin-top: var(--sp-1);
 }
-.index {
+.metaActions {
   display: flex;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: none;
-  margin-right: -10px;
+  gap: var(--sp-2);
+  flex: none;
 }
-.index::-webkit-scrollbar {
-  display: none;
+/* 五十音の索引を開くボタン・絞り込み中の行（押せる大きさは 44px 以上） */
+.indexBtn,
+.rowChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: var(--tap);
+  min-width: var(--tap);
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius);
+  background: var(--c-bg);
+  color: var(--c-text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  white-space: nowrap;
 }
-.index button {
-  min-width: 30px;
-  height: var(--tap);
-  border: 0;
-  background: none;
-  font-size: var(--fs-meta);
+.rowChip {
+  background: var(--c-text);
+  border-color: var(--c-text);
+  color: var(--c-bg);
   font-weight: 700;
-  color: var(--c-text-2);
-  padding: 0;
+}
+.moreWrap {
+  margin-top: var(--sp-4);
+}
+/* 五十音の索引（下から出る画面の中の格子） */
+.kana {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.kanaAll,
+.kanaCell {
+  min-height: 56px;
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius);
+  background: var(--c-bg);
+  color: var(--c-text);
+}
+.kanaAll {
+  width: 100%;
+  min-height: var(--tap);
+  font-size: var(--fs-body);
+  font-weight: 700;
+}
+.kanaAll[aria-pressed='true'],
+.kanaCell[aria-checked='true'] {
+  background: var(--c-text);
+  border-color: var(--c-text);
+  color: var(--c-bg);
+}
+.kanaGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-2);
+}
+.kanaCell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: var(--sp-1);
+}
+.kanaCell:disabled {
+  color: var(--c-text-3);
+  border-style: dashed;
+  cursor: not-allowed;
+}
+.kanaLabel {
+  font-size: var(--fs-body);
+  font-weight: 700;
+}
+.kanaCount {
+  font-size: var(--fs-label);
+  color: inherit;
+  opacity: 0.8;
 }
 .memberMeta {
   display: inline-flex;
@@ -47,10 +112,6 @@
   margin-top: var(--sp-6);
   font-size: var(--fs-label);
   color: var(--c-text-3);
-}
-/* 索引の見出しが固定の見出しの下に隠れないように */
-:global([id^='idx-']) {
-  scroll-margin-top: calc(var(--sat) + 110px);
 }
 /* 詳細画面 */
 .hero {
@@ -103,7 +164,7 @@
 .colorChip {
   width: 28px;
   height: 14px;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+  box-shadow: inset 0 0 0 1px var(--c-line);
 }
 .desc {
   font-size: var(--fs-body);
@@ -149,17 +210,11 @@
   color: var(--c-text-3);
   margin-top: var(--sp-2);
 }
-.mapBox {
-  margin-top: var(--sp-3);
-  height: 140px;
-  background: repeating-linear-gradient(0deg, transparent 0 23px, var(--c-line) 23px 24px), repeating-linear-gradient(90deg, transparent 0 23px, var(--c-line) 23px 24px), var(--c-surface);
-  display: grid;
-  place-items: center;
+/* 所在地の下の1行の注記（地図の代わり） */
+.mapNote {
+  display: block;
   font-size: var(--fs-meta);
-  color: var(--c-text-2);
-  border: var(--hairline) solid var(--c-line);
-  text-align: center;
-  padding: var(--sp-2);
+  color: var(--c-text-3);
 }
 .link {
   text-decoration: underline;

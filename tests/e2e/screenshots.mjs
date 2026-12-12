@@ -25,7 +25,7 @@ async function shoot(name, caption, hashPath, opts = {}) {
   await page.waitForSelector('nav[aria-label="メインメニュー"]');
   if (theme) {
     await page.evaluate((t) => {
-      const k = 'oshilog97:v1:user';
+      const k = 'oshilog97:v2:user';
       const s = JSON.parse(localStorage.getItem(k));
       s.settings.theme = t;
       localStorage.setItem(k, JSON.stringify(s));

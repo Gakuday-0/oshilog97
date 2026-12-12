@@ -109,3 +109,11 @@
   align-items: center;
   gap: 6px;
 }
+
+/* 狭い画面（7日 × 44px ＋ 左右の余白が入らない幅）：表だけ画面の端まで広げて、1日を 44px 以上にする */
+@media (max-width: 347px) {
+  .grid {
+    width: calc(100% + 2 * var(--gutter));
+    margin: 0 calc(-1 * var(--gutter));
+  }
+}

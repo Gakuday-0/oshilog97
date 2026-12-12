@@ -31,15 +31,16 @@ export function TextInput({ label, hint, error, onValue, required, ...rest }: In
 }
 
 /** 円の入力（数字だけ） */
-export function YenInput({ label, value, onValue, hint }: { label: string; value: number; onValue: (n: number) => void; hint?: ReactNode }) {
+export function YenInput({ label, value, onValue, hint, error, required }: { label: string; value: number; onValue: (n: number) => void; hint?: ReactNode; error?: string; required?: boolean }) {
   const id = useId();
   return (
-    <Field label={label} hint={hint} htmlFor={id}>
+    <Field label={label} hint={hint} error={error} htmlFor={id} required={required}>
       <div className={s.affix}>
         <span className={s.prefix}>¥</span>
         <input
           id={id}
           className={`${s.input} num`}
+          aria-invalid={!!error}
           inputMode="numeric"
           pattern="[0-9]*"
           value={value ? String(value) : ''}
@@ -51,23 +52,59 @@ export function YenInput({ label, value, onValue, hint }: { label: string; value
   );
 }
 
-/** 個数の入力（− と ＋） */
-export function Stepper({ label, value, onValue, min = 0, max = 99, unit }: { label: string; value: number; onValue: (n: number) => void; min?: number; max?: number; unit?: string }) {
+/** 個数の入力。数字を直接入れることも、− と ＋ で1つずつ変えることもできる */
+export function Stepper({
+  label,
+  value,
+  onValue,
+  min = 0,
+  max = 999,
+  unit,
+  hint,
+  compact,
+}: {
+  label: string;
+  value: number;
+  onValue: (n: number) => void;
+  min?: number;
+  max?: number;
+  unit?: string;
+  hint?: ReactNode;
+  /** 一覧の中で使う小さめの形（見出しを横に置く） */
+  compact?: boolean;
+}) {
   const id = useId();
+  const clamp = (n: number) => Math.max(min, Math.min(max, n));
+  const control = (
+    <div className={s.stepper} data-compact={compact ? '' : undefined}>
+      <button type="button" aria-label={`${label}を1つ減らす`} onClick={() => onValue(clamp(value - 1))} disabled={value <= min}>
+        −
+      </button>
+      <span className={s.stepperValue}>
+        <input
+          id={id}
+          className="num"
+          inputMode="numeric"
+          pattern="[0-9]*"
+          aria-label={compact ? label : undefined}
+          value={String(value)}
+          onFocus={(e) => e.currentTarget.select()}
+          onChange={(e) => {
+            const digits = e.target.value.replace(/[^0-9]/g, '');
+            onValue(clamp(digits ? Number(digits) : 0));
+          }}
+        />
+        {unit && <small>{unit}</small>}
+      </span>
+      <button type="button" aria-label={`${label}を1つ増やす`} onClick={() => onValue(clamp(value + 1))} disabled={value >= max}>
+        ＋
+      </button>
+    </div>
+  );
+  if (compact) return control;
   return (
-    <Field label={label} htmlFor={id}>
-      <div className={s.stepper}>
-        <button type="button" aria-label={`${label}を1つ減らす`} onClick={() => onValue(Math.max(min, value - 1))} disabled={value <= min}>
-          −
-        </button>
-        <output id={id} className="num" aria-live="polite">
-          {value}
-          {unit && <small>{unit}</small>}
-        </output>
-        <button type="button" aria-label={`${label}を1つ増やす`} onClick={() => onValue(Math.min(max, value + 1))} disabled={value >= max}>
-          ＋
-        </button>
-      </div>
+    <Field label={label} htmlFor={id} hint={hint}>
+      {control}
     </Field>
   );
 }

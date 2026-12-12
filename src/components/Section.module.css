@@ -9,9 +9,12 @@
   align-items: baseline;
   justify-content: space-between;
   gap: var(--sp-3);
-  border-top: var(--rule) solid var(--c-rule);
+  border-top: var(--hairline) solid var(--c-rule);
   padding-top: var(--sp-2);
   margin-bottom: var(--sp-1);
+}
+.section[data-major] > .head {
+  border-top-width: var(--rule);
 }
 .title {
   font-size: var(--fs-lead);
@@ -48,3 +51,6 @@
 .flush {
   margin: 0 calc(var(--gutter) * -1);
 }
+:global([data-editorial]) .section { margin-top:var(--sp-8,32px) }
+:global([data-editorial]) .section .head { border-top-width:1px }
+:global([data-editorial]) .title {font-family:"Hiragino Mincho ProN","Yu Mincho",serif}

@@ -10,6 +10,8 @@ describe('テーマのコントラスト', () => {
       expect(contrast(b.text2, b.bg)).toBeGreaterThanOrEqual(4.5);
       expect(contrast(b.text3, b.bg)).toBeGreaterThanOrEqual(4.5);
       expect(contrast(b.text3, b.surface)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(b.danger, b.bg)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(b.danger, b.surface)).toBeGreaterThanOrEqual(4.5);
     });
     for (const a of ACCENTS) {
       it(`${mode}・${a.label}：アクセントの文字（ink）が地に 4.5:1 以上`, () => {

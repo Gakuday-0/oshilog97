@@ -1,23 +1,33 @@
-/**
- * 端末の機能（共有・外部リンク・画像の取り込み）の入口。
- * いまはブラウザーの機能だけで動かしている。ネイティブ（Capacitor のプラグイン）は未実装。
- *   - 外部リンク：@capacitor/browser（未導入）
- *   - 共有：@capacitor/share（未導入）→ いまは Web Share API、なければリンクのコピー
- *   - カメラ：@capacitor/camera（未導入）→ いまは <input type="file" capture>
- *   - 画像の保存：@capacitor/filesystem（未導入）→ いまはダウンロード
- */
 import { Capacitor } from '@capacitor/core';
 
 export const isNative = (): boolean => Capacitor.isNativePlatform();
 export const platformName = (): string => Capacitor.getPlatform(); // 'web' | 'ios' | 'android'
 
 export function openExternal(url: string): void {
+  if (!/^https?:\/\//i.test(url)) return;
+  if (isNative()) {
+    void import('@capacitor/browser').then(({ Browser }) => Browser.open({ url }));
+    return;
+  }
   window.open(url, '_blank', 'noopener,noreferrer');
 }
 
 export type ShareResult = 'shared' | 'copied' | 'cancelled' | 'unsupported';
 
 export async function shareContent(data: { title: string; text?: string; url?: string; file?: File }): Promise<ShareResult> {
+  if (isNative()) {
+    const { Share } = await import('@capacitor/share');
+    const cached = data.file ? await cacheFile(data.file) : undefined;
+    const files = cached ? [cached.uri] : undefined;
+    try {
+      await Share.share({ files, title: data.title, text: data.text, url: data.url });
+      return 'shared';
+    } catch {
+      return 'cancelled';
+    } finally {
+      if (cached) setTimeout(cached.remove, 60000);
+    }
+  }
   const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
   const payload: ShareData = { title: data.title, text: data.text, url: data.url };
   if (data.file && nav.canShare?.({ files: [data.file] })) payload.files = [data.file];
@@ -71,4 +81,44 @@ export function loadImage(src: string): Promise<HTMLImageElement> {
     img.onerror = () => reject(new Error('画像を読み込めませんでした'));
     img.src = src;
   });
+}
+
+async function cacheFile(file: File) {
+  const { Filesystem, Directory } = await import('@capacitor/filesystem');
+  const data = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1]!);
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+  const options = { path: 'oshi-share/' + crypto.randomUUID() + '-' + file.name, directory: Directory.Cache };
+  const { uri } = await Filesystem.writeFile({ ...options, data, recursive: true });
+  return { uri, remove: () => Filesystem.deleteFile(options).catch(() => {}) };
+}
+export async function savePhoto(url: string, name: string) {
+  if (!isNative()) return downloadDataUrl(url, name);
+  const { Media } = await import('@capacitor-community/media');
+  let albumIdentifier;
+  if (platformName() === 'android') {
+    const album = async () => (await Media.getAlbums()).albums.find((a) => a.name === '推しLOG97');
+    if (!(await album())) await Media.createAlbum({ name: '推しLOG97' });
+    albumIdentifier = (await album())?.identifier;
+    if (!albumIdentifier) throw Error();
+  }
+  const cached = await cacheFile(new File([await (await fetch(url)).blob()], name));
+  try {
+    await Media.savePhoto({ path: cached.uri, albumIdentifier, fileName: name.split('.')[0] });
+  } finally {
+    await cached.remove();
+  }
+}
+export async function saveText(text: string, name: string, type = 'application/json') {
+  const file = new File([text], name, { type });
+  if (isNative()) {
+    if ((await shareContent({ title: name, file })) !== 'shared') throw Error();
+  } else {
+    const url = URL.createObjectURL(file);
+    downloadDataUrl(url, name);
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
 }

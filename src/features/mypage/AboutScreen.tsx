@@ -1,4 +1,5 @@
-import { Badge, KeyValueList, List, ListRow, Screen, Section } from '../../components';
+import { KeyValueList, List, ListRow, Screen, Section } from '../../components';
+import { useRegion } from '../../app/region';
 import { platformName } from '../../lib/platform';
 import { APP_STAGE, APP_VERSION } from './shared';
 import s from './mypage.module.css';
@@ -13,49 +14,48 @@ const LICENSES: { name: string; license: string }[] = [
 
 export function AboutScreen() {
   const platform = platformName();
+  const { region, prefectures } = useRegion();
   return (
     <Screen title="このアプリについて" back>
       <div className={s.appTitle}>
         <p className={s.appName}>
           推しLOG<small>97</small>
         </p>
-        <p className={s.lead}>名古屋・東海の地下アイドルの名鑑と、推し活の記録のアプリです。</p>
+        <p className={s.lead}>{region.name}の地下アイドルの名鑑と、推し活の記録のアプリです。</p>
       </div>
 
-      <Section title="基本情報" label="ABOUT">
+      <Section title="基本情報" major label="ABOUT">
         <KeyValueList
           items={[
             { k: 'バージョン', v: <span className="num">{`${APP_VERSION}（${APP_STAGE}）`}</span> },
-            { k: '動いている環境', v: platform === 'web' ? 'ブラウザー' : platform === 'ios' ? 'iOS' : platform === 'android' ? 'Android' : platform },
+            { k: '使っている端末', v: platform === 'web' ? 'ブラウザー' : platform === 'ios' ? 'iPhone' : platform === 'android' ? 'Android' : platform },
             { k: '運営', v: 'GAKU 97 IDOL PRODUCER WORKS' },
-            { k: '対象の地域', v: '東海（愛知・岐阜・三重・静岡）。ほかの地域は準備中' },
+            { k: '対象の地域', v: `${region.name}（${prefectures.map((p) => p.name).join('・')}）` },
           ]}
         />
       </Section>
 
-      <Section title="掲載している情報について" label="DATA">
+      <Section title="掲載している情報について">
         <ul className={s.bullets}>
-          <li>このプロトタイプの名鑑・ニュース・特集は、すべて架空の仮データです。実在のグループ・人物・会社・会場ではありません。</li>
-          <li>写真の代わりに、メンバーカラーと頭文字の印を使っています。実在の人物の写真は使っていません。</li>
-          <li>公式リンクの行き先は、すべて example.com です。</li>
-          <li>ほかのサイトの情報を自動で集める機能（スクレイピング・X の API）は使っていません。</li>
+          <li>初期データは架空の見本です。</li>
+          <li>写真の代わりに、メンバーカラーと頭文字の印を使っています。</li>
+          <li>初期データの公式リンクは見本のため、実際のサイトにはつながりません。</li>
+          <li>ほかのサイトの情報を自動で集めることはしていません。</li>
         </ul>
       </Section>
 
-      <Section title="規約など" label="POLICY">
-        <List label="規約など">
-          <li className={s.disabledLink}>
-            <span>利用規約</span>
-            <Badge tone="muted">準備中</Badge>
-          </li>
-          <li className={s.disabledLink}>
-            <span>プライバシーポリシー</span>
-            <Badge tone="muted">準備中</Badge>
-          </li>
-        </List>
+      <Section title="利用規約（試作版）">
+        <p className={s.lead}>個人の記録にお使いください。無断転載や嫌がらせは禁止します。写真は撮影・保存・共有が許可された範囲で扱い、写っている人のプライバシーを守ってください。掲載情報は変わることがあります。来場前に会場の公式案内をご確認ください。</p>
+        <p className={s.lead}>購入の条件と金額はストアの確認画面に表示されます。定期購入はストアの設定で解約できます。アカウントを削除しても解約されません。</p>
       </Section>
-
-      <Section title="使っているソフトウェア" label="LICENSES">
+      <Section title="プライバシーポリシー（試作版）">
+        <p className={s.lead}>プロフィール・推し・写真・支出・参戦記録は端末に保存します。下書きは最長7日間です。ログインには認証サービスを使い、クラウドに保存すると画像を含む記録を Supabase に送ります。購入管理には RevenueCat、配信には端末の通知サービスを使います。地図検索時は会場住所を Google に送ります。</p>
+        <p className={s.lead}>端末の記録は各種設定、クラウドの記録はアカウント削除で消せます。書き出したファイルは別に削除してください。</p>
+      </Section>
+      <Section title="お問い合わせ">
+        {import.meta.env.VITE_CONTACT_EMAIL ? <a href={'mailto:'+import.meta.env.VITE_CONTACT_EMAIL}>運営にメールする</a> : <p>試作版の配布元にお知らせください。</p>}
+      </Section>
+      <Section title="使っているソフトウェア">
         <List label="使っているソフトウェア">
           {LICENSES.map((l) => (
             <ListRow key={l.name} title={l.name} meta={l.license} wrap />

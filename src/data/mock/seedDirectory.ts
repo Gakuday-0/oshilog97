@@ -87,9 +87,20 @@ const PROFILE_HINTS = [
   '物販ではいつも最後まで笑顔。好きな色は自分のメンバーカラー。',
 ];
 
+/** 卒業した日（見本） */
+const LEFT_ON: Record<string, string> = { m106: '2025-08-31' };
+
 export const MEMBERS: Member[] = MEMBER_ROWS.map(([id, groupId, name, kana, color, [month, day], hometown, joinedOn, status], i) => ({
   id,
   groupId,
+  affiliations: [
+    {
+      groupId,
+      role: 'member' as const,
+      from: joinedOn ?? GROUPS.find((g) => g.id === groupId)?.formedOn,
+      ...(status === 'graduated' ? { to: LEFT_ON[id] ?? '2025-03-31', endReason: 'graduated' as const } : {}),
+    },
+  ],
   name,
   kana,
   color: C[color]!,

@@ -15,7 +15,7 @@
   white-space: nowrap;
 }
 .btn[data-size='sm'] {
-  min-height: 36px;
+  min-height: var(--tap);
   padding: 0 var(--sp-3);
   font-size: var(--fs-sm);
 }
@@ -46,11 +46,8 @@
 }
 .btn[data-variant='danger'] {
   background: transparent;
-  color: #c01f2b;
+  color: var(--c-danger);
   border-color: currentColor;
-}
-:root[data-base='dark'] .btn[data-variant='danger'] {
-  color: #ff6b76;
 }
 .btn:disabled {
   opacity: 0.4;

@@ -107,7 +107,7 @@
 }
 .bars {
   display: grid;
-  grid-template-columns: repeat(12, 1fr);
+  grid-template-columns: repeat(12,minmax(44px,1fr)); overflow-x:auto;
   gap: 4px;
   height: 132px;
   align-items: end;
@@ -180,3 +180,5 @@
   text-align: right;
   font-weight: 600;
 }
+.bars { padding-bottom:22px; height:154px }
+.barLabel { font-size:var(--fs-label) }

@@ -1,7 +1,7 @@
 .wrap {
   display: flex;
   align-items: center;
-  height: 44px;
+  min-height: var(--tap);
   border-bottom: 1px solid var(--c-text);
   gap: var(--sp-2);
 }
@@ -15,7 +15,7 @@
   border: 0;
   background: none;
   font-size: 16px; /* iOS の自動拡大を防ぐため 16px 以上 */
-  height: 100%;
+  height: var(--tap);
   outline: none;
 }
 .input::placeholder {

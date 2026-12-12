@@ -4,3 +4,10 @@ dist
 node_modules/.tmp
 test-results
 .DS_Store
+.env
+.env.*
+!.env.example
+google-services.json
+GoogleService-Info.plist
+*.p8
+*.jks

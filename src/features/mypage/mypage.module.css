@@ -229,3 +229,117 @@
   margin-left: 2px;
   color: var(--c-accent-ink);
 }
+/* 保存データを読めなかったときの知らせ */
+.storage {
+  margin: var(--sp-2) var(--gutter) var(--sp-4);
+  padding: var(--sp-3) var(--sp-4);
+  border-left: 3px solid var(--c-text);
+  background: var(--c-surface);
+}
+.storageTitle {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  line-height: 1.5;
+}
+.storageBody {
+  font-size: var(--fs-meta);
+  color: var(--c-text-2);
+  line-height: 1.65;
+  margin-top: var(--sp-1);
+}
+.storageActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
+}
+/* マイページの上のプロフィール（押すとプロフィールへ） */
+.profileEntry {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  min-height: var(--tap);
+  padding: var(--sp-2) var(--gutter) var(--sp-4);
+  color: inherit;
+}
+.profileEntry:active {
+  opacity: 0.75;
+}
+.entryHint {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: var(--sp-1);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.chev {
+  flex: none;
+  color: var(--c-text-3);
+  display: inline-flex;
+}
+/* 見本のプロフィールの札と一言 */
+.nameLine {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.sampleNote {
+  font-size: var(--fs-meta);
+  color: var(--c-text-2);
+  line-height: 1.6;
+  margin-top: 2px;
+}
+.block {
+  display: block;
+}
+.table thead th.thLeft {
+  text-align: left;
+  padding-left: 0;
+}
+/* 推し一覧：段階の説明と、最推しを替える前の確認 */
+.optionText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.optionDesc {
+  font-size: var(--fs-meta);
+  font-weight: 500;
+  color: var(--c-text-2);
+  line-height: 1.5;
+}
+.confirmTitle {
+  font-size: var(--fs-body);
+  font-weight: 700;
+  outline: none;
+  margin-bottom: var(--sp-1);
+}
+.changes {
+  margin: var(--sp-3) 0 var(--sp-2);
+  border-top: var(--hairline) solid var(--c-line);
+}
+.changes li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-1) var(--sp-3);
+  padding: var(--sp-3) 0;
+  border-bottom: var(--hairline) solid var(--c-line);
+  font-size: var(--fs-body);
+}
+.changeWho {
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.changeTo {
+  flex: none;
+  font-weight: 700;
+}
