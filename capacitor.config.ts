@@ -1,7 +1,6 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
-// ネイティブ（ios/ android/）はまだ追加していない。追加は Mac / Android Studio のある環境で
-// `npx cap add ios` `npx cap add android` を実行する（docs/設計書.md「今後の課題」）。
+// ビルド後に npm run cap:sync で両方のプロジェクトに反映する。
 const config: CapacitorConfig = {
   appId: 'jp.gaku97.oshilog',
   appName: '推しLOG97',

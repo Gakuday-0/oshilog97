@@ -175,6 +175,8 @@ export interface Cheki {
    * 端末の中では画像の保管庫（IndexedDB）のキー、Supabase では Storage のパス。
    * 見本の絵は 'placeholder:<id>'。表示用の URL は ChekiRepository.imageUrl() で引く。
    */
+  recipe?: ChekiEdit;
+  originalKey?: string;
   imageKey: string;
   /** 一覧用の小さい画像のキー（無ければ imageKey を使う） */
   thumbKey?: string;
@@ -288,6 +290,7 @@ export interface NotificationSettings {
 }
 
 export interface AppSettings {
+  editorial?: boolean;
   /** 見ている地方（いまは東海だけ）。ホームの題字・名鑑の地域の選択肢がこれに合わせて変わる */
   regionId: string;
   theme: { base: 'light' | 'dark'; accent: string };

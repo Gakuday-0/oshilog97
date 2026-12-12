@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router';
 import { Badge, Button, ChipGroup, EmptyState, ErrorState, GroupMark, Icon, List, ListHeading, ListRow, Monogram, QueryView, Screen, SearchField, Segmented, Sheet, Swatch } from '../../components';
 import { useQuery } from '../../data/RepositoryProvider';
 import type { DirectoryBatch, DirectoryKind, DirectoryQuery, Repositories } from '../../data/repositories';
-import { REGIONS, prefectureName } from '../../domain/area';
+import { prefectureName } from '../../domain/area';
 import { KANA_ROWS, kanaRow } from '../../domain/format';
 import { currentAffiliations } from '../../domain/member';
 import { useDirectoryIndex, type DirectoryIndex } from '../../hooks/useDirectoryIndex';
@@ -162,7 +162,7 @@ export function DirectoryScreen() {
   const prefOptions = [
     { value: 'all', label: allLabel },
     ...prefectures.map((p) => ({ value: p.id, label: p.name })),
-    ...(REGIONS.some((r) => !r.available) ? [{ value: 'soon', label: 'ほかの地方（準備中）', disabled: true }] : []),
+
   ];
 
   const sections = useMemo(() => {
@@ -270,7 +270,7 @@ export function DirectoryScreen() {
           )}
         </QueryView>
         <p className={s.footnote}>
-          掲載は{region.name}（{prefectures.map((p) => p.name).join('・')}）。ほかの地方は準備中です。データはすべて仮のものです。
+          掲載は{region.name}（{prefectures.map((p) => p.name).join('・')}）。地方は各種設定で切り替えられます。
         </p>
       </div>
 

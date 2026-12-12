@@ -263,7 +263,7 @@ function NewChekiInfo() {
       const linked = records.data?.find((r) => r.id === form.recordId);
       const payload = await toPayload(form, idx, (id) => repos.directory.getMember(id), linked);
       const thumb = await makeThumb(image);
-      const c = await create.run({ ...payload, edit }, { full: image, thumb }, { money: resolvedChoices(plan, form) });
+      const c = await create.run({ ...payload, edit }, { full: image, thumb, original: draft.image, recipe:draft.edit }, { money: resolvedChoices(plan, form) });
       guard.allowLeave();
       await clearDraft();
       markFlowDone(true);

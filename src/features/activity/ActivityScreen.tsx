@@ -198,6 +198,7 @@ interface ParamProps {
 }
 
 function SummaryView({ data, dir, today, params, setParam }: { data: ActivityData; dir: DirectoryIndex; today: ISODate } & ParamProps) {
+  const openExpense=useNavigate();
   const period: Period = params.get('p') === 'year' ? 'year' : 'month';
   const { year, month } = parseYm(params.get('ym'), today);
   const [from, to] = period === 'month' ? monthRange(year, month) : yearRange(year);
@@ -262,7 +263,7 @@ function SummaryView({ data, dir, today, params, setParam }: { data: ActivityDat
 
       {period === 'year' && (
         <Section title="月ごとの支出">
-          <BarChart
+          <BarChart onSelect={m=>setParam({p:null,ym:toYm(year,Number(m))})}
             label={`${year}年の月ごとの支出`}
             data={series.map((x) => ({ key: String(x.month), label: String(x.month), value: x.totalYen }))}
             highlight={year === Number(today.slice(0, 4)) ? String(Number(today.slice(5, 7))) : undefined}
@@ -278,7 +279,7 @@ function SummaryView({ data, dir, today, params, setParam }: { data: ActivityDat
         more={{ to: `/activity/expenses?ym=${toYm(year, month)}`, text: period === 'month' ? '支出の一覧' : `${month}月の支出の一覧` }}
         note="チェキは、参戦記録のチェキ代と、記録につないでいないアルバムのチェキの金額です（二重には数えません）。"
       >
-        {catRows.length ? <ShareBars rows={catRows} format={yen} /> : <p className={s.empty}>この期間の支出はありません。</p>}
+        {catRows.length ? <ShareBars onSelect={cat=>openExpense(`/activity/expenses?ym=${toYm(year,month)}&cat=${cat}${period==='year'?'&p=year':''}`)} rows={catRows} format={yen} /> : <p className={s.empty}>この期間の支出はありません。</p>}
       </Section>
 
       <Section major title="グループ別の参戦" label="BY GROUP" note="1回の記録に複数のグループが出ていれば、それぞれに1回と数えます。">

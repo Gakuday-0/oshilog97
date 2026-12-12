@@ -1,10 +1,11 @@
-import { useState } from 'react';
-import { Badge, Button, ButtonRow, ChipGroup, Field, List, ListRow, Notice, Screen, Section, Select, Sheet, useToast } from '../../components';
+import { useEffect, useState } from 'react';
+import { REGIONS } from '../../domain/area';
+import { Button, ButtonRow, ChipGroup, Field, List, ListRow, Notice, Screen, Section, Select, Sheet, useToast } from '../../components';
 import { useSettings } from '../../app/SettingsProvider';
 import { useRegion } from '../../app/region';
 import { useMutation, useRepos } from '../../data/RepositoryProvider';
 import { todayISO } from '../../domain/date';
-import { downloadDataUrl } from '../../lib/platform';
+import { saveText } from '../../lib/platform';
 import { StorageNotice } from './StorageNotice';
 import { clearAllDrafts } from '../../hooks/useDraft';
 import { clearDraft as clearChekiDraft } from '../cheki/draftStore';
@@ -25,6 +26,34 @@ export function SettingsScreen() {
   const toast = useToast();
   const [confirm, setConfirm] = useState<Confirm>(null);
   const [exporting, setExporting] = useState(false);
+  const [space, setSpace] = useState('');
+  useEffect(() => {
+    navigator.storage
+      ?.estimate?.()
+      .then(({ usage, quota }) => {
+        if (usage != null && quota)
+          setSpace(
+            '使用量の目安 ' +
+              Math.ceil(usage / 1048576) +
+              ' MB ／ ' +
+              Math.floor(quota / 1048576) +
+              ' MB' +
+              (usage > quota * 0.85 ? '　空き容量が少なくなっています' : ''),
+          );
+      })
+      .catch(() => {});
+  }, []);
+  async function restore(file?: File) {
+    if (!file || !window.confirm('この端末の記録と画像、設定をファイルの内容に入れ替えます。入力途中の内容も消えます。よろしいですか？')) return;
+    try {
+      await repos.user.restore(await file.text());
+      clearAllDrafts();
+      await clearChekiDraft();
+      location.reload();
+    } catch {
+      toast('復元できませんでした。ファイルと空き容量を確認してください');
+    }
+  }
   const reset = useMutation((r, mode: 'sample' | 'empty') => r.user.reset(mode), USER_DATA_TAGS);
 
   // 書き出しは読むだけなので、ほかの画面を読み直さない（useMutation を使わない）
@@ -32,8 +61,8 @@ export function SettingsScreen() {
     setExporting(true);
     try {
       const json = await repos.user.exportAll();
-      downloadDataUrl(`data:application/json;charset=utf-8,${encodeURIComponent(json)}`, `oshilog97-${todayISO()}.json`);
-      toast('書き出しました（チェキの画像は入っていません）');
+      await saveText(json, `oshilog97-${todayISO()}.json`);
+      toast('画像付きで書き出しました');
     } catch {
       toast('書き出せませんでした。もう一度お試しください');
     } finally {
@@ -79,6 +108,12 @@ export function SettingsScreen() {
           />
         </Field>
         <Select
+          label="表示する地方"
+          value={settings.regionId}
+          options={REGIONS.map((r) => ({ value: r.id, label: r.name }))}
+          onValue={(regionId) => update({ regionId, defaultPrefectureId: 'all' })}
+        />
+        <Select
           label="名鑑で最初に出す地域"
           value={settings.defaultPrefectureId}
           options={[{ value: 'all', label: allLabel }, ...prefectures.map((p) => ({ value: p.id, label: p.name }))]}
@@ -86,11 +121,25 @@ export function SettingsScreen() {
         />
       </Section>
 
-      <Section title="記録のデータ" major label="DATA" note="記録はこの端末の中だけに保存されています。">
-        <Notice title="書き出したファイルから元に戻すことは、まだできません">バックアップの代わりにはなりません。チェキの画像も入りません。</Notice>
+      <Section title="記録のデータ" major label="DATA" note="端末の記録を管理します。">
+        <Notice kind="info" title="画像を含むバックアップ">
+          {space}　ファイルは暗号化されません。第三者に渡さないでください。
+        </Notice>
+        <label style={{ display: 'grid', gap: 8, paddingBlock: 12 }}>
+          バックアップから復元
+          <input
+            style={{ width: '100%', minHeight: 44 }}
+            type="file"
+            accept=".json"
+            onChange={(e) => {
+              void restore(e.target.files?.[0]);
+              e.target.value = '';
+            }}
+          />
+        </label>
         <List label="記録のデータ">
           <ListRow
-            title={exporting ? '書き出しています…' : 'データの書き出し（現在は復元不可）'}
+            title={exporting ? '書き出しています…' : '画像付きで書き出す'}
             meta="推し登録・参戦記録・支出・チェキの情報・プロフィールを1つのファイルに"
             onClick={exporting ? undefined : onExport}
           />
@@ -101,18 +150,7 @@ export function SettingsScreen() {
 
       <Section title="その他">
         <List label="その他">
-          <li className={s.disabledLink}>
-            <span>利用規約</span>
-            <Badge tone="muted">準備中</Badge>
-          </li>
-          <li className={s.disabledLink}>
-            <span>プライバシーポリシー</span>
-            <Badge tone="muted">準備中</Badge>
-          </li>
-          <li className={s.disabledLink}>
-            <span>お問い合わせ</span>
-            <Badge tone="muted">準備中</Badge>
-          </li>
+          <ListRow title="利用規約・プライバシー・お問い合わせ" to="/mypage/about" />
           <ListRow title="バージョン" trailing={<span className="num">{`${APP_VERSION}（${APP_STAGE}）`}</span>} />
         </List>
       </Section>
@@ -124,7 +162,7 @@ export function SettingsScreen() {
             : '推し登録・参戦記録・支出・チェキ（画像も）・プロフィール・入力の途中の内容をすべて消します。テーマなどの見た目の設定は残ります。'}
         </p>
         <p className={s.lead}>
-          <strong>元に戻せません。</strong>書き出したファイルからも、いまは戻せません。
+          <strong>元に戻せません。</strong>必要なら先にバックアップを保存してください。
         </p>
         <ButtonRow>
           <Button variant="secondary" onClick={() => setConfirm(null)}>

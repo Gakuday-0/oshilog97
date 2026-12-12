@@ -42,6 +42,15 @@ export function ChekiAddScreen() {
     navigate('/cheki/new/edit');
   };
 
+  const pickNative=async(source:'camera'|'library')=>{
+    setBusy(true);setError(null);
+    try{
+      const {Camera,CameraSource,CameraResultType}=await import('@capacitor/camera');
+      const image=await Camera.getPhoto({source:source==='camera'?CameraSource.Camera:CameraSource.Photos,resultType:CameraResultType.DataUrl,width:1600,height:1600,correctOrientation:true,quality:90});
+      if(image.dataUrl)await start(image.dataUrl,source);
+    }catch(e){if(!/cancel/i.test(String(e)))setError('写真を開けません。端末のアクセス許可を確認してください')}
+    finally{setBusy(false)}
+  };
   const onFile = (source: 'camera' | 'library') => async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -61,7 +70,7 @@ export function ChekiAddScreen() {
     const seed = `placeholder:sample-${Date.now().toString(36)}`;
     const colors: Record<string, string> = { a: '#2A55D4', b: '#22A6D9' };
     const src = placeholderSrc({ imageKey: seed, memberIds: ['a', 'b'], takenOn: todayISO(), kind: 'two_shot' }, (id) => colors[id]);
-    if (src) void start(src, 'sample');
+    if(src)void fetch(src).then(r=>r.blob()).then(b=>fileToDataUrl(new File([b],'sample.svg',{type:b.type}),1600)).then(image=>start(image,'sample')).catch(()=>setError('見本を読み込めませんでした'));
   };
 
   return (
@@ -98,7 +107,7 @@ export function ChekiAddScreen() {
           )}
           <li>
             <label className={s.source}>
-              <input className={s.fileInput} type="file" accept="image/*" capture="environment" onChange={onFile('camera')} disabled={busy} />
+              <input className={s.fileInput} type="file" accept="image/*" capture="environment" onClick={e=>{if(isNative()){e.preventDefault();void pickNative('camera')}}} onChange={onFile('camera')} disabled={busy} />
               <span className={s.sourceIcon}>
                 <Icon name="camera" />
               </span>
@@ -111,7 +120,7 @@ export function ChekiAddScreen() {
           </li>
           <li>
             <label className={s.source}>
-              <input className={s.fileInput} type="file" accept="image/*" onChange={onFile('library')} disabled={busy} />
+              <input className={s.fileInput} type="file" accept="image/*" onClick={e=>{if(isNative()){e.preventDefault();void pickNative('library')}}} onChange={onFile('library')} disabled={busy} />
               <span className={s.sourceIcon}>
                 <Icon name="image" />
               </span>
@@ -153,3 +162,5 @@ export function ChekiAddScreen() {
     </Screen>
   );
 }
+
+import {isNative} from '../../lib/platform';

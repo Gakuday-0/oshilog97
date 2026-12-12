@@ -272,7 +272,7 @@ export function HomeScreen() {
         </QueryView>
       </Section>
 
-      <p className={s.colophon}>掲載しているグループ・人物・会場・ニュースはすべて仮のデータです。</p>
+      <p className={s.colophon}>{import.meta.env.VITE_SUPABASE_URL?'掲載内容の変更はアカウントの掲載申請からご連絡ください。':'掲載しているグループ・人物・会場・ニュースはすべて仮のデータです。'}</p>
     </Screen>
   );
 }

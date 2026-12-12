@@ -23,7 +23,7 @@ URL に付けられるもの（確認用）：
 
 例：`http://localhost:5173/?now=2026-12-09&debugSafeArea=1#/directory`
 
-データはブラウザーの中（localStorage）に保存する。最初の状態に戻すときは、マイページ →「各種設定」→「見本に戻す」。
+データは端末（localStorage・IndexedDB）に保存する。最初の状態に戻すときは、マイページ →「各種設定」→「見本に戻す」。
 
 ## テスト
 
@@ -33,23 +33,19 @@ URL に付けられるもの（確認用）：
 | `npm test` | 単体テスト（テーマの見やすさ・集計・データの窓口・見出しの区切り） |
 | `npm run build` | 組み立て（`dist/`） |
 | `npm run e2e` | 全画面を3つの小さいスマホの幅で開いて確かめる（先に `npm run build`） |
-| `node tests/e2e/flows.mjs` | 主な操作の流れ24件（先に `npm run build`） |
+| `node tests/e2e/flows.mjs` | 主な操作の流れ26件（先に `npm run build`） |
 | `npm run shots` | スクリーンショットを作り直す（`docs/screenshots/`。先に `npm run build`） |
 
-画面のテストは Playwright と Chromium が入っている前提（この環境には入っている）。
+画面のテスト前に `npx playwright install chromium webkit` を実行する。
 
-## アプリにするとき（まだ）
+- `node tests/e2e/transfer.mjs` で再編集・画像付き復元・月別内訳を両ブラウザーで検証。
+- `node tests/e2e/cloud.mjs` でメール認証・クラウド保存・掲載申請を仮の接続先で検証。
 
-Capacitor の設定（`capacitor.config.ts`）だけある。iOS・Android の中身はまだ足していない。
+## iOS・Android と外部サービス
 
-```sh
-npm run build
-npx cap add ios        # Mac と Xcode が必要
-npx cap add android    # Android Studio が必要
-npx cap sync
-```
+`npm run cap:sync` で両方のアプリに画面とプラグインを反映する。設定なしでは架空のデータで動作する。認証・クラウド・掲載・購入・配信は [接続設定](docs/接続設定.md) を参照。
 
 ## 構成
 
 Vite 8 ＋ React 19 ＋ TypeScript 5.9 ＋ React Router 7 ＋ Capacitor 8。
-画面（`src/features`）はデータの窓口（`src/data/repositories.ts`）だけを使い、いまは仮データ（`src/data/mock`）につないでいる。Supabase に替えるときの案は `src/data/supabase/README.md`。
+端末を主な保存先とし、利用者が選んだときに画像付きデータをクラウドへ保存・復元する。

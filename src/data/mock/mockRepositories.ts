@@ -39,8 +39,8 @@ import { daysUntilBirthday } from '../../domain/date';
 import { ConflictError, StorageFullError, StorageReadOnlyError, ValidationError } from '../errors';
 import { chekiProblem, expenseProblem, isChekiRow, isExpenseRow, isOshiRow, isRecordRow, recordProblem } from '../../domain/validate';
 import { normalizeShots, planChekiMoney } from '../../domain/aggregate';
-import { AGENCIES, GROUPS, MEMBERS, VENUES } from './seedDirectory';
-import { FEATURES, NEWS } from './seedContent';
+import * as directorySeed from './seedDirectory';
+import * as contentSeed from './seedContent';
 import { createDefaultImageStore, type ImageStore } from './imageStore';
 import { DEFAULT_SETTINGS, EMPTY_PROFILE, SAMPLE_CHEKIS, SAMPLE_EXPENSES, SAMPLE_OSHI, SAMPLE_PROFILE, SAMPLE_RECORDS } from './seedUser';
 
@@ -264,8 +264,10 @@ function delay<T>(v: T, ms: number): Promise<T> {
 export type MockRepositories = Repositories & { ready: Promise<void> };
 
 export function createMockRepositories(
-  opts: { storage?: KeyValueStorage; latencyMs?: number; images?: ImageStore } = {},
+  opts: { catalog?: typeof directorySeed & typeof contentSeed; storage?: KeyValueStorage; latencyMs?: number; images?: ImageStore } = {},
 ): MockRepositories {
+  const {AGENCIES,GROUPS,MEMBERS,VENUES}=opts.catalog??directorySeed;
+  const {FEATURES,NEWS}=opts.catalog??contentSeed;
   const storage = opts.storage ?? (typeof localStorage !== 'undefined' ? localStorage : undefined);
   const latency = opts.latencyMs ?? 0;
   const images = opts.images ?? createDefaultImageStore();
@@ -381,7 +383,7 @@ export function createMockRepositories(
         return s;
       }
     }
-    const s = sampleState();
+    const s = opts.catalog ? emptyState() : sampleState();
     save(s);
     return s;
   }
@@ -464,7 +466,7 @@ export function createMockRepositories(
     const keys = await images.keys().catch(() => [] as string[]);
     const used = new Set<string>();
     for (const c of state.chekis) {
-      used.add(c.imageKey);
+      used.add(c.imageKey); if(c.originalKey) used.add(c.originalKey);
       if (c.thumbKey) used.add(c.thumbKey);
     }
     for (const k of keys) {
@@ -677,6 +679,8 @@ export function createMockRepositories(
         if (!persist) throw new StorageReadOnlyError(readOnlyReason);
         check(chekiProblem(input));
         const id = newId('cheki');
+        const originalKey = image.original ? newId('original') : undefined;
+        if(originalKey) inFlight.add(originalKey);
         const imageKey = `img_${id}`;
         const thumbKey = image.thumb ? `thumb_${id}` : undefined;
         const written: string[] = [];
@@ -686,13 +690,14 @@ export function createMockRepositories(
           // 画像を先に保管庫へ。途中で失敗したら、入れた画像を消して記録も作らない（画像だけが残らないように）
           await images.put(imageKey, image.full);
           written.push(imageKey);
+          if(originalKey && image.original){ await images.put(originalKey,image.original); written.push(originalKey); }
           if (thumbKey && image.thumb) {
             await images.put(thumbKey, image.thumb);
             written.push(thumbKey);
           }
           const c = mutate((s) => {
             const t = now();
-            const c: Cheki = { ...input, id, imageKey, ...(thumbKey ? { thumbKey } : {}), createdAt: t, updatedAt: t };
+            const c: Cheki = { ...input, id, imageKey, originalKey,recipe:image.recipe, ...(thumbKey ? { thumbKey } : {}), createdAt: t, updatedAt: t };
             if (s.records.every((r) => r.id !== c.recordId)) delete c.recordId;
             delete c.includedYen; // 記録に入っている額は、ここで決める（入力からは受け取らない）
             for (const k of Object.keys(c) as (keyof Cheki)[]) if (c[k] === undefined) delete c[k];
@@ -706,9 +711,31 @@ export function createMockRepositories(
           for (const k of written) await images.remove(k).catch(() => undefined);
           throw e;
         } finally {
-          inFlight.delete(imageKey);
+          inFlight.delete(imageKey); if(originalKey) inFlight.delete(originalKey);
           if (thumbKey) inFlight.delete(thumbKey);
         }
+      },
+      replaceImage: async (id, image, edit, version) => {
+        await ready;
+        const full = newId('img'), thumb = image.thumb ? newId('thumb') : undefined;
+        const keys = thumb ? [full, thumb] : [full];
+        keys.forEach(k=>inFlight.add(k));
+        try {
+          await images.put(full,image.full);
+          if(thumb && image.thumb) await images.put(thumb,image.thumb);
+          mutate(s=>{
+            const c=s.chekis.find(c=>c.id===id);
+            if(!c) throw new ConflictError();
+            sameVersion(c,version);
+            c.originalKey ??= c.imageKey;
+            c.imageKey=full; c.thumbKey=thumb; c.edit=edit; c.recipe=image.recipe;
+            c.updatedAt=nextVersion(c.updatedAt??c.createdAt);
+          });
+        } catch(e) {
+          await Promise.all(keys.map(k=>images.remove(k).catch(()=>{})));
+          throw e;
+        } finally { keys.forEach(k=>inFlight.delete(k)); }
+        await sweepOrphans();
       },
       update: (id, patch, o) =>
         ok(
@@ -733,6 +760,7 @@ export function createMockRepositories(
         const c = state.chekis.find((x) => x.id === id);
         mutate((s) => void (s.chekis = s.chekis.filter((x) => x.id !== id)));
         if (c && !c.imageKey.startsWith('placeholder:')) {
+          if(c.originalKey) await images.remove(c.originalKey).catch(()=>{});
           await images.remove(c.imageKey).catch(() => undefined);
           if (c.thumbKey) await images.remove(c.thumbKey).catch(() => undefined);
         }
@@ -841,7 +869,50 @@ export function createMockRepositories(
       saveSettings: (v) => ok(mutate((s) => (s.settings = normalizeSettings(v)))),
       getAccount: () => ok(state.account),
       getMembership: () => ok(state.membership),
-      exportAll: () => ok(JSON.stringify({ app: 'oshilog97', exportedAt: now(), note: 'チェキの画像は入っていません', ...state }, null, 2)),
+      exportAll: async () => {
+        await ready;
+        const snapshot=clone(state);
+        const files:Record<string,string>=Object.create(null);
+        for(const c of snapshot.chekis) for(const key of [c.imageKey,c.thumbKey,c.originalKey]){
+          if(!key || key.startsWith('placeholder:')) continue;
+          const data=pendingImages.get(key) ?? await images.get(key);
+          if(!data) throw new ValidationError('画像を読み込めませんでした');
+          files[key]=data;
+        }
+        return JSON.stringify({app:'oshilog97',exportedAt:now(),...snapshot,files});
+      },
+      restore: async json=>{
+        await ready;
+        const raw=JSON.parse(json);
+        const invalid=()=>new ValidationError('画像付きの推しLOG97のバックアップを選んでください');
+        if(raw?.app!=='oshilog97'||raw.schema!==2||!raw.files||raw.pendingMigration||!raw.settings||
+          ![raw.records,raw.chekis,raw.expenses,raw.oshi].every(Array.isArray)||
+          !['nickname','handle','bio','avatarColor'].every(k=>typeof raw.profile?.[k]==='string')) throw invalid();
+        const {state:next,dropped}=normalizeState(raw);
+        if(next.records.some(r=>recordProblem(r)) || next.chekis.some(c=>chekiProblem(c)) || next.expenses.some(e=>expenseProblem(e)) ||
+          !['light','dark'].includes(next.settings.theme.base) || typeof next.settings.theme.accent!=='string' ||
+          typeof next.settings.notifications.reminderTime!=='string' || typeof next.settings.regionId!=='string') throw invalid();
+        if(dropped||state.pendingMigration||!persist) throw invalid();
+        const previous=state;
+        const written:string[]=[];
+        try {
+          for(const c of next.chekis) for(const field of ['imageKey','thumbKey','originalKey'] as const){
+            const key=c[field];
+            if(!key || key.startsWith('placeholder:')) continue;
+            const data=raw.files[key];
+            if(typeof data!=='string'||!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(data)) throw invalid();
+            const fresh=newId('restore');
+            inFlight.add(fresh); written.push(fresh);
+            await images.put(fresh,data);
+            c[field]=fresh;
+          }
+          if(previous!==state) throw new ConflictError();
+          mutate(s=>Object.assign(s,next,{account:s.account,membership:s.membership}));
+        } catch(e) {
+          await Promise.all(written.map(k=>images.remove(k).catch(()=>{}))); throw e;
+        } finally {written.forEach(k=>inFlight.delete(k));}
+        await sweepOrphans();
+      },
       getStorageStatus: () => ok(status),
       exportBackup: () => ok(status.backupKey ? (storage?.getItem(status.backupKey) ?? undefined) : undefined),
       dismissStorageIssue: () => {
@@ -873,7 +944,7 @@ export function createMockRepositories(
         if (backupKeys().length) {
           // 読めなかった記録を保管しているあいだは、その画像を守る（いまの記録の画像だけを消す）
           for (const c of before.chekis)
-            for (const k of [c.imageKey, c.thumbKey])
+            for (const k of [c.imageKey, c.thumbKey,c.originalKey])
               if (k && !k.startsWith('placeholder:')) await images.remove(k).catch(() => void (imagesCleared = false));
         } else {
           await images.clear().catch(() => void (imagesCleared = false));

@@ -1,3 +1,5 @@
+import {cloud} from '../../data/supabase/client';
+import {premium} from '../../lib/billing';
 import { Link } from 'react-router';
 import { Badge, GroupMark, HeaderButton, Icon, List, ListRow, Monogram, QueryView, Screen, Section, Stat, StatGrid } from '../../components';
 import { useSettings } from '../../app/SettingsProvider';
@@ -30,9 +32,8 @@ export function MyPageScreen() {
     ['profile', 'oshi', 'activity', 'cheki'],
   );
   const { data: plan } = useQuery(
-    async (r) => {
-      const [account, membership] = await Promise.all([r.user.getAccount(), r.user.getMembership()]);
-      return { account, membership };
+    async () => {
+      return {signed:!!(await cloud?.auth.getSession())?.data.session,paid:await premium().catch(()=>false)};
     },
     [],
     ['account'],
@@ -124,9 +125,9 @@ export function MyPageScreen() {
       <Section title="設定" major label="SETTINGS">
         <List label="設定">
           <ListRow title="テーマ" meta="色・文字の大きさ" trailing={themeSummary(settings.theme)} to="/mypage/theme" />
-          <ListRow title="通知" trailing={notifyWish ? `準備中・希望${notifyWish}件` : '準備中'} to="/mypage/notifications" />
-          <ListRow title="アカウント" trailing={plan ? (plan.account.status === 'guest' ? 'ゲスト' : '') : ''} to="/mypage/account" />
-          <ListRow title="会員情報" trailing={plan ? (plan.membership.plan === 'premium' ? 'プレミアム' : '無料会員') : ''} to="/mypage/membership" />
+          <ListRow title="通知" trailing={notifyWish ? `設定${notifyWish}件` : 'オフ'} to="/mypage/notifications" />
+          <ListRow title="アカウント" trailing={plan ? (plan.signed?'ログイン中':'ゲスト') : ''} to="/mypage/account" />
+          <ListRow title="会員情報" trailing={plan ? (plan.paid ? 'プレミアム' : '無料会員') : ''} to="/mypage/membership" />
           <ListRow title="各種設定" meta="記録のデータ・カレンダー・名鑑の地域" to="/mypage/settings" />
           <ListRow title="このアプリについて" to="/mypage/about" />
         </List>

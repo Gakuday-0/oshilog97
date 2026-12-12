@@ -43,7 +43,7 @@ function Shell() {
   return (
     <>
       <AndroidBack />
-      <Outlet />
+      <Suspense fallback={<Loading/>}><Outlet /></Suspense>
       <ScrollRestoration />
       {!hideTabBar && (
         <nav className={s.tabbar} aria-label="メインメニュー">
@@ -70,3 +70,6 @@ function Shell() {
     </>
   );
 }
+
+import {Suspense} from 'react'
+import {Loading} from '../components'

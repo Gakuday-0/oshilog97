@@ -26,6 +26,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   }, [], ['oshi']);
   const save = useMutation((r, s: AppSettings) => r.user.saveSettings(s), ['settings']);
   const settings = data ?? DEFAULT_SETTINGS;
+  useEffect(()=>{document.documentElement.toggleAttribute('data-editorial',!!settings.editorial)},[settings.editorial]);
   const [saveError, setSaveError] = useState<Ctx['saveError']>(undefined);
   // 保存できなくても例外を外に投げない（設定の切り替えは await されないことが多いので）。知らせは SettingsSaveError が出す
   const update = useCallback(

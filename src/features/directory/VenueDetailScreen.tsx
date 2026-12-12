@@ -45,7 +45,7 @@ export function VenueDetailScreen() {
                   v: (
                     <>
                       {v.address}
-                      <span className={s.mapNote}>地図は準備中です</span>
+                      <button type="button" style={{display:'block',minHeight:44,textDecoration:'underline'}} onClick={()=>openExternal('https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(v.address))}>住所を地図で検索</button>
                     </>
                   ),
                 },
@@ -84,3 +84,5 @@ export function VenueDetailScreen() {
     </DetailGate>
   );
 }
+
+import {openExternal} from '../../lib/platform';

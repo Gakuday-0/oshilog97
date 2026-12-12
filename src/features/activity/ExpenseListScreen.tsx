@@ -17,7 +17,7 @@ import {
 } from '../../components';
 import { formatDateDot, todayISO } from '../../domain/date';
 import { yen } from '../../domain/format';
-import { EXPENSE_CATEGORIES, categoryLabel, inPeriod, monthRange, toExpenseLines, type ExpenseLine } from '../../domain/aggregate';
+import { EXPENSE_CATEGORIES, categoryLabel, inPeriod, yearRange,monthRange, toExpenseLines, type ExpenseLine } from '../../domain/aggregate';
 import type { ExpenseCategory } from '../../domain/types';
 import { TwoLines, parseYm, shiftMonth, toYm, useActivityData, useParamState, type ActivityData } from './shared';
 import s from './activity.module.css';
@@ -36,9 +36,11 @@ export function ExpenseListScreen() {
   const catParam = params.get('cat');
   const cat: Cat = EXPENSE_CATEGORIES.some((c) => c.id === catParam) ? (catParam as ExpenseCategory) : 'all';
   const state = useActivityData();
-  const isLatest = toYm(year, month) >= today.slice(0, 7);
+  const annual=params.get("p")==="year";
+  const isLatest = annual? year>=Number(today.slice(0,4)) :  toYm(year, month) >= today.slice(0, 7);
 
   const move = (d: number) => {
+    if(annual){setParam({ym:toYm(year+d,month)});return}
     const n = shiftMonth(year, month, d);
     setParam({ ym: toYm(n.year, n.month) });
   };
@@ -47,39 +49,39 @@ export function ExpenseListScreen() {
     <Screen title="支出管理" back="/activity" actions={<HeaderButton icon="plus" label="支出を記録" to="/activity/expenses/new" />}>
       <div className={s.pad}>
         <div className={s.periodNav}>
-          <button type="button" className={s.periodBtn} onClick={() => move(-1)} aria-label="前の月">
+          <button type="button" className={s.periodBtn} onClick={() => move(-1)} aria-label={annual?"前の年":"前の月"}>
             <Icon name="back" size={20} />
           </button>
           <p className={s.periodTitle} aria-live="polite">
-            <span className="num">{year}</span>年<span className="num">{month}</span>月
+            <span className="num">{year}</span>年{!annual&&<><span className="num">{month}</span>月</>}
           </p>
-          <button type="button" className={s.periodBtn} onClick={() => move(1)} disabled={isLatest} aria-label="次の月">
+          <button type="button" className={s.periodBtn} onClick={() => move(1)} disabled={isLatest} aria-label={annual?"次の年":"次の月"}>
             <Icon name="chevron" size={20} />
           </button>
         </div>
 
         <QueryView state={state} what="支出">
-          {(data) => <MonthLines data={data} year={year} month={month} cat={cat} setParam={setParam} />}
+          {(data) => <MonthLines annual={annual} data={data} year={year} month={month} cat={cat} setParam={setParam} />}
         </QueryView>
       </div>
     </Screen>
   );
 }
 
-function MonthLines({
+function MonthLines({ annual,
   data,
   year,
   month,
   cat,
   setParam,
 }: {
-  data: ActivityData;
+  annual:boolean; data: ActivityData;
   year: number;
   month: number;
   cat: Cat;
   setParam: (patch: Record<string, string | null>) => void;
 }) {
-  const [from, to] = monthRange(year, month);
+  const [from, to] = annual?yearRange(year):monthRange(year, month);
   const lines = useMemo(() => {
     const allIds = new Set(data.records.map((r) => r.id));
     const rs = data.records.filter((r) => inPeriod(r.date, from, to));

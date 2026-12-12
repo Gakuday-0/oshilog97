@@ -119,8 +119,8 @@ function ProfileView({ profile, onEdit }: { profile: UserProfile; onEdit: () => 
             プロフィールを編集する
           </Button>
         </div>
-        <Notice title="プロフィールはこの端末の中だけに保存されます" kind="info">
-          ほかの人には公開されません。ほかの端末との同期は、まだできません。
+        <Notice title="プロフィールは非公開です" kind="info">
+          画像付きバックアップとクラウド保存に含まれます。
         </Notice>
       </Section>
     </>

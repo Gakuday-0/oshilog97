@@ -481,3 +481,26 @@ describe('保存データを守る（第3回の指摘）', () => {
   });
 });
 
+
+describe('画像付きの引き継ぎ',()=>{
+ it('再編集の前の画像と新しい画像を移し、古い編集は拒否する',async()=>{
+  const r=make()
+  const original='data:image/jpeg;base64,QUJD',full='data:image/jpeg;base64,REVG'
+  const c=await r.cheki.create({memberIds:[],takenOn:'2026-12-09',eventName:'',kind:'solo',memo:'',tags:[]},{full:original,original})
+  await r.cheki.replaceImage(c.id,{full},undefined,c.createdAt)
+  await expect(r.cheki.replaceImage(c.id,{full:original},undefined,c.createdAt)).rejects.toThrow(ConflictError)
+  const backup=await r.user.exportAll()
+  await r.user.reset('empty')
+  await r.user.restore(backup)
+  const restored=await r.cheki.get(c.id)
+  expect(await r.cheki.imageUrl(restored!.imageKey)).toBe(full)
+  expect(await r.cheki.imageUrl(restored!.originalKey!)).toBe(original)
+ })
+ it('壊れたファイルで端末の内容を置き換えない',async()=>{
+   const r=make(),before=await r.activity.listRecords()
+   const raw=JSON.parse(await r.user.exportAll())
+   raw.records=[];raw.chekis[0].imageKey='missing'
+   await expect(r.user.restore(JSON.stringify(raw))).rejects.toThrow()
+   expect(await r.activity.listRecords()).toEqual(before)
+ })
+})

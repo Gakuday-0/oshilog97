@@ -253,7 +253,7 @@ await step('チェキ：登録のあと「続けて追加」、詳細の「戻�
   await page.getByRole('button', { name: '登録する' }).click();
   await page.waitForURL(/#\/cheki\/(?!new)[^/?]+/);
   await page.getByText('チェキを登録しました').waitFor();
-  expect((await page.getByRole('button', { name: /続けて追加する/ }).or(page.getByRole('link', { name: /続けて追加する/ })).count()) > 0, '続けて追加がない');
+  await page.getByRole('button', { name: /続けて追加する/ }).or(page.getByRole('link', { name: /続けて追加する/ })).waitFor({state:'visible',timeout:5000});
   await page.getByRole('button', { name: '戻る' }).click();
   await page.waitForURL(/#\/cheki(\?|$)/);
 });

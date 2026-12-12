@@ -28,6 +28,7 @@ export function ThemeScreen() {
         <Preview />
       </div>
 
+      <Section title="見出しの書体"><ChipGroup label="紙面" value={settings.editorial?'serif':'sans'} options={[{label:'ゴシック',value:'sans'},{label:'明朝・余白広め',value:'serif'}]} onChange={v=>update({editorial:v==='serif'})}/></Section>
       <Section title="おすすめ">
         <div className={s.presets} role="radiogroup" aria-label="おすすめのテーマ">
           {THEME_PRESETS.map((p) => {

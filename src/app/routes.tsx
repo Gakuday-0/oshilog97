@@ -1,3 +1,4 @@
+import {lazy} from 'react';
 /**
  * 画面の一覧（ここが唯一の正本）。
  * - router.tsx はこの表から作る
@@ -7,36 +8,37 @@ import type { ComponentType } from 'react';
 import type { TabId } from './tabs';
 export { TABS, tabOfPath, type TabId } from './tabs';
 import { HomeScreen } from '../features/home/HomeScreen';
-import { NewsListScreen } from '../features/home/NewsListScreen';
-import { NewsDetailScreen } from '../features/home/NewsDetailScreen';
-import { FeatureListScreen } from '../features/home/FeatureListScreen';
-import { FeatureDetailScreen } from '../features/home/FeatureDetailScreen';
-import { BirthdayListScreen } from '../features/home/BirthdayListScreen';
-import { DirectoryScreen } from '../features/directory/DirectoryScreen';
-import { GroupDetailScreen } from '../features/directory/GroupDetailScreen';
-import { MemberDetailScreen } from '../features/directory/MemberDetailScreen';
-import { AgencyDetailScreen } from '../features/directory/AgencyDetailScreen';
-import { VenueDetailScreen } from '../features/directory/VenueDetailScreen';
-import { ChekiAlbumScreen } from '../features/cheki/ChekiAlbumScreen';
-import { ChekiAddScreen } from '../features/cheki/ChekiAddScreen';
-import { ChekiEditScreen } from '../features/cheki/ChekiEditScreen';
-import { ChekiInfoFormScreen } from '../features/cheki/ChekiInfoFormScreen';
-import { ChekiDetailScreen } from '../features/cheki/ChekiDetailScreen';
-import { ChekiShareScreen } from '../features/cheki/ChekiShareScreen';
-import { ActivityScreen } from '../features/activity/ActivityScreen';
-import { RecordDetailScreen } from '../features/activity/RecordDetailScreen';
-import { RecordFormScreen } from '../features/activity/RecordFormScreen';
-import { ExpenseListScreen } from '../features/activity/ExpenseListScreen';
-import { ExpenseFormScreen } from '../features/activity/ExpenseFormScreen';
-import { MyPageScreen } from '../features/mypage/MyPageScreen';
-import { ProfileEditScreen, ProfileScreen } from '../features/mypage/ProfileScreen';
-import { OshiListScreen } from '../features/mypage/OshiListScreen';
-import { ThemeScreen } from '../features/mypage/ThemeScreen';
-import { NotificationsScreen } from '../features/mypage/NotificationsScreen';
-import { AccountScreen } from '../features/mypage/AccountScreen';
-import { MembershipScreen } from '../features/mypage/MembershipScreen';
-import { SettingsScreen } from '../features/mypage/SettingsScreen';
-import { AboutScreen } from '../features/mypage/AboutScreen';
+const NewsListScreen=lazy(()=>import('../features/home/NewsListScreen').then(m=>({default:m.NewsListScreen})))
+const NewsDetailScreen=lazy(()=>import('../features/home/NewsDetailScreen').then(m=>({default:m.NewsDetailScreen})))
+const FeatureListScreen=lazy(()=>import('../features/home/FeatureListScreen').then(m=>({default:m.FeatureListScreen})))
+const FeatureDetailScreen=lazy(()=>import('../features/home/FeatureDetailScreen').then(m=>({default:m.FeatureDetailScreen})))
+const BirthdayListScreen=lazy(()=>import('../features/home/BirthdayListScreen').then(m=>({default:m.BirthdayListScreen})))
+const DirectoryScreen=lazy(()=>import('../features/directory/DirectoryScreen').then(m=>({default:m.DirectoryScreen})))
+const GroupDetailScreen=lazy(()=>import('../features/directory/GroupDetailScreen').then(m=>({default:m.GroupDetailScreen})))
+const MemberDetailScreen=lazy(()=>import('../features/directory/MemberDetailScreen').then(m=>({default:m.MemberDetailScreen})))
+const AgencyDetailScreen=lazy(()=>import('../features/directory/AgencyDetailScreen').then(m=>({default:m.AgencyDetailScreen})))
+const VenueDetailScreen=lazy(()=>import('../features/directory/VenueDetailScreen').then(m=>({default:m.VenueDetailScreen})))
+const ChekiAlbumScreen=lazy(()=>import('../features/cheki/ChekiAlbumScreen').then(m=>({default:m.ChekiAlbumScreen})))
+const ChekiAddScreen=lazy(()=>import('../features/cheki/ChekiAddScreen').then(m=>({default:m.ChekiAddScreen})))
+const ChekiEditScreen=lazy(()=>import('../features/cheki/ChekiEditScreen').then(m=>({default:m.ChekiEditScreen})))
+const ChekiInfoFormScreen=lazy(()=>import('../features/cheki/ChekiInfoFormScreen').then(m=>({default:m.ChekiInfoFormScreen})))
+const ChekiDetailScreen=lazy(()=>import('../features/cheki/ChekiDetailScreen').then(m=>({default:m.ChekiDetailScreen})))
+const ChekiShareScreen=lazy(()=>import('../features/cheki/ChekiShareScreen').then(m=>({default:m.ChekiShareScreen})))
+const ActivityScreen=lazy(()=>import('../features/activity/ActivityScreen').then(m=>({default:m.ActivityScreen})))
+const RecordDetailScreen=lazy(()=>import('../features/activity/RecordDetailScreen').then(m=>({default:m.RecordDetailScreen})))
+const RecordFormScreen=lazy(()=>import('../features/activity/RecordFormScreen').then(m=>({default:m.RecordFormScreen})))
+const ExpenseListScreen=lazy(()=>import('../features/activity/ExpenseListScreen').then(m=>({default:m.ExpenseListScreen})))
+const ExpenseFormScreen=lazy(()=>import('../features/activity/ExpenseFormScreen').then(m=>({default:m.ExpenseFormScreen})))
+const MyPageScreen=lazy(()=>import('../features/mypage/MyPageScreen').then(m=>({default:m.MyPageScreen})))
+const ProfileEditScreen=lazy(()=>import('../features/mypage/ProfileScreen').then(m=>({default:m.ProfileEditScreen})))
+const ProfileScreen=lazy(()=>import('../features/mypage/ProfileScreen').then(m=>({default:m.ProfileScreen})))
+const OshiListScreen=lazy(()=>import('../features/mypage/OshiListScreen').then(m=>({default:m.OshiListScreen})))
+const ThemeScreen=lazy(()=>import('../features/mypage/ThemeScreen').then(m=>({default:m.ThemeScreen})))
+const NotificationsScreen=lazy(()=>import('../features/mypage/NotificationsScreen').then(m=>({default:m.NotificationsScreen})))
+const AccountScreen=lazy(()=>import('../features/mypage/AccountScreen').then(m=>({default:m.AccountScreen})))
+const MembershipScreen=lazy(()=>import('../features/mypage/MembershipScreen').then(m=>({default:m.MembershipScreen})))
+const SettingsScreen=lazy(()=>import('../features/mypage/SettingsScreen').then(m=>({default:m.SettingsScreen})))
+const AboutScreen=lazy(()=>import('../features/mypage/AboutScreen').then(m=>({default:m.AboutScreen})))
 
 export interface RouteDef {
   path: string;

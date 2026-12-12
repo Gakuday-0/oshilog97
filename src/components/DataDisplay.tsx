@@ -70,18 +70,18 @@ export function OfficialLinks({ links, onOpen }: { links: OfficialLink[]; onOpen
 }
 
 /** 月ごとの棒グラフ。表としても読めるよう、隠した表を添える */
-export function BarChart({ data, highlight, format, label }: { data: { key: string; label: string; value: number }[]; highlight?: string; format: (n: number) => string; label: string }) {
+export function BarChart({ onSelect,data, highlight, format, label }: { onSelect:(key:string)=>void; data: { key: string; label: string; value: number }[]; highlight?: string; format: (n: number) => string; label: string }) {
   const max = Math.max(1, ...data.map((d) => d.value));
   return (
     <figure className={s.chart}>
-      <div className={s.bars} aria-hidden>
+      <div className={s.bars}>
         {data.map((d) => (
-          <div key={d.key} className={s.barCol} data-hl={d.key === highlight ? '' : undefined}>
+          <button type="button" onClick={()=>onSelect(d.key)} aria-label={d.label+'月 '+format(d.value)+'の内訳'} key={d.key} className={s.barCol} data-hl={d.key === highlight ? '' : undefined}>
             <div className={s.barTrack}>
               <div className={s.bar} style={{ height: `${(d.value / max) * 100}%` }} />
             </div>
             <span className={s.barLabel}>{d.label}</span>
-          </div>
+          </button>
         ))}
       </div>
       <figcaption className={s.chartCap}>
@@ -103,17 +103,17 @@ export function BarChart({ data, highlight, format, label }: { data: { key: stri
 }
 
 /** 割合の横棒（支出の内訳） */
-export function ShareBars({ rows, format }: { rows: { key: string; label: string; value: number; color?: string }[]; format: (n: number) => string }) {
+export function ShareBars({ rows, format,onSelect }: { onSelect:(key:string)=>void;rows: { key: string; label: string; value: number; color?: string }[]; format: (n: number) => string }) {
   const total = rows.reduce((a, r) => a + r.value, 0) || 1;
   return (
     <ul className={s.share}>
       {rows.map((r) => (
-        <li key={r.key} className={s.shareRow}>
+        <li key={r.key}><button type="button" style={{minHeight:44,width:"100%"}} onClick={()=>onSelect(r.key)} className={s.shareRow}>
           <span className={s.shareLabel}>{r.label}</span>
           <span className={s.shareTrack} aria-hidden>
             <span className={s.shareBar} style={{ width: `${(r.value / total) * 100}%`, background: r.color }} />
           </span>
-          <span className={`${s.shareValue} num`}>{format(r.value)}</span>
+          <span className={`${s.shareValue} num`}>{format(r.value)}</span></button>
         </li>
       ))}
     </ul>

@@ -48,6 +48,7 @@ export const priceKey = (f: Pick<ChekiFormValues, 'recordId' | 'priceYen'>) => `
 export type ChekiCarry = Pick<ChekiFormValues, 'takenOn' | 'venueId' | 'memberIds' | 'recordId' | 'eventName'>;
 
 export interface ChekiDraft {
+  replacing?: { id: string; version: string };
   /** 取り込んだままの画像（data URL） */
   image: string;
   source: 'camera' | 'library' | 'sample';

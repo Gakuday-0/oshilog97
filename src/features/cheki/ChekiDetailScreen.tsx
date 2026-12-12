@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import {
-  Badge,
+  placeholderSrc,Badge,
   Button,
   ButtonRow,
   ChipGroup,
@@ -26,7 +26,8 @@ import { chekiIncludedYen } from '../../domain/aggregate';
 import type { Cheki } from '../../domain/types';
 import { useChekiImage } from '../../hooks/useChekiImage';
 import { useDirectoryIndex } from '../../hooks/useDirectoryIndex';
-import type { ChekiCarry } from './draftStore';
+import {useRepos} from '../../data/RepositoryProvider';
+import {DEFAULT_EDIT,hasDraft,setDraft,markFlowDone,type ChekiCarry} from './draftStore';
 import { filterCss } from './imageTools';
 import { kindLabel } from './labels';
 import { COUNT_LABEL, ChekiView } from './parts';
@@ -60,6 +61,16 @@ function DetailBody({ c, created, menu, onCloseMenu }: { c: Cheki; created: bool
   const remove = useMutation((r, id: string) => r.cheki.remove(id), ['cheki', 'activity']);
   const [view, setView] = useState<'frame' | 'plain'>('frame');
   const [confirm, setConfirm] = useState(false);
+  const repos=useRepos();
+  async function reedit(){
+    if(hasDraft()){toast('先に追加途中のチェキを保存してください');return}
+    try{
+      const image=c.originalKey && !c.originalKey.startsWith('placeholder:') ? await repos.cheki.imageUrl(c.originalKey) : c.originalKey ? placeholderSrc({...c,imageKey:c.originalKey},idx.colorOf) : full;
+      if(!image || !await setDraft({image,source:'library',edit:c.recipe??DEFAULT_EDIT,replacing:{id:c.id,version:c.updatedAt??c.createdAt}})) throw Error();
+      markFlowDone(false);
+      navigate('/cheki/new/edit');
+    }catch{toast('編集用の画像を用意できませんでした')}
+  }
   const full = useChekiImage(c, idx.colorOf, 'full');
   // 別のチェキに移ったら表示を「枠つき」に戻す
   useEffect(() => setView('frame'), [c.id]);
@@ -212,10 +223,11 @@ function DetailBody({ c, created, menu, onCloseMenu }: { c: Cheki; created: bool
       </Section>
 
       <div className={s.actions}>
-        <ButtonRow>
+        <ButtonRow stack>
           <LinkButton to={`/cheki/${c.id}/edit`} variant="secondary" icon="edit">
             編集する
           </LinkButton>
+          <Button variant="secondary" onClick={reedit}>画像を編集</Button>
           <LinkButton to={`/cheki/${c.id}/share`} icon="share">
             共有する
           </LinkButton>

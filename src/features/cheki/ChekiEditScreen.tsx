@@ -16,6 +16,7 @@ const CROPS: { value: ChekiEdit['crop']; label: string }[] = [
 
 /** 画像の編集：切り抜き（形と位置）・回転・明るさ・コントラスト */
 export function ChekiEditScreen() {
+  const repos=useRepos(), invalidate=useInvalidate();
   const navigate = useNavigate();
   const { draft, loading } = useChekiDraft();
   const guard = useAddFlowGuard(!!draft || loading);
@@ -106,6 +107,14 @@ export function ChekiEditScreen() {
       return;
     }
     // 画像を端末に残し終えてから進む（残せなくても、開いている間は続けられる。閉じると残らないことを知らせる）
+    if(draft.replacing){
+      try{
+        await repos.cheki.replaceImage(draft.replacing.id,{full:result.image,thumb:await makeThumb(result.image),recipe:edit},result.edit,draft.replacing.version);
+        guard.allowLeave(); await clearDraft(); invalidate(['cheki']);
+        navigate('/cheki/'+draft.replacing.id,{replace:true});
+      } catch { toast('保存できませんでした。最新のチェキを確認してください'); setSaving(false) }
+      return;
+    }
     const ok = await setDraft({ ...draft, edit, result });
     setSaving(false);
     if (!ok) toast('編集した画像を端末に一時保存できませんでした。登録するまでアプリを閉じないでください');
@@ -176,11 +185,11 @@ export function ChekiEditScreen() {
           </Button>
         </div>
         <Notice title="編集した画像を保存します" kind="info">
-          元の画像は保存しません。登録したあとで、切り抜きや向きを変えることはできません。
+          取り込んだ画像も保存します。登録後はチェキの詳細から切り抜きや向きを変更できます。
         </Notice>
         <SubmitBar>
           <Button onClick={next} disabled={saving || failed || !src}>
-            {saving ? '準備中…' : '次へ（情報を入れる）'}
+            {saving ? '準備中…' : draft.replacing ? '画像を保存する' : '次へ（情報を入れる）'}
           </Button>
         </SubmitBar>
       </Pad>
@@ -205,3 +214,7 @@ function Slider({ label, value, onChange, min, max, step = 1, format }: { label:
     </div>
   );
 }
+
+import {useRepos,useInvalidate} from '../../data/RepositoryProvider';
+import {makeThumb} from './imageTools';
+import {clearDraft} from './draftStore';

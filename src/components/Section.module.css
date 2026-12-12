@@ -51,3 +51,6 @@
 .flush {
   margin: 0 calc(var(--gutter) * -1);
 }
+:global([data-editorial]) .section { margin-top:var(--sp-8,32px) }
+:global([data-editorial]) .section .head { border-top-width:1px }
+:global([data-editorial]) .title {font-family:"Hiragino Mincho ProN","Yu Mincho",serif}

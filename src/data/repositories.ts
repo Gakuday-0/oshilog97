@@ -108,7 +108,7 @@ export interface OshiRepository {
 }
 
 /** 新しいチェキ（画像の保存場所のキーは窓口が決める） */
-export type NewCheki = Omit<Cheki, 'id' | 'createdAt' | 'updatedAt' | 'imageKey' | 'thumbKey'>;
+export type NewCheki = Omit<Cheki, 'id' | 'createdAt' | 'updatedAt' | 'imageKey' | 'thumbKey' | 'originalKey' | 'recipe'>;
 /**
  * 書き換えるときの条件。ifUpdatedAt を付けると、保存されている updatedAt（無ければ createdAt）が同じときだけ書き換え、
  * ちがえば ConflictError を返す（ほかの画面・端末の変更を黙って上書きしない）。
@@ -118,6 +118,8 @@ export interface UpdateOptions {
 }
 /** 保存する画像（data URL）。thumb は一覧用の小さい画像 */
 export interface ChekiImageInput {
+  recipe?: Cheki['edit'];
+  original?: string;
   full: string;
   thumb?: string;
 }
@@ -173,6 +175,7 @@ export interface ChekiRepository {
    * 追加。画像を先に保管し、記録の保存に失敗したら入れた画像を消す（画像だけが残らないように）。
    */
   create(input: NewCheki, image: ChekiImageInput, opts?: ChekiSaveOptions): Promise<Cheki>;
+  replaceImage(id: ID, image: ChekiImageInput, edit: Cheki['edit'], version: string): Promise<void>;
   update(id: ID, patch: Partial<NewCheki>, opts?: ChekiSaveOptions): Promise<Cheki>;
   remove(id: ID): Promise<void>;
   /**
@@ -225,7 +228,8 @@ export interface UserRepository {
   saveSettings(s: AppSettings): Promise<AppSettings>;
   getAccount(): Promise<Account>;
   getMembership(): Promise<Membership>;
-  /** 端末の中の記録を JSON にまとめる（書き出し。いまはアプリに戻す機能はない。画像は入らない） */
+  /** 画像付きの記録を一括で復元する */
+  restore(json: string): Promise<void>;
   exportAll(): Promise<string>;
   getStorageStatus(): Promise<StorageStatus>;
   /** 読めなかった元の保存データをそのまま取り出す（書き出して保管するため） */

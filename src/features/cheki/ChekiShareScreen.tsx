@@ -9,7 +9,7 @@ import { useChekiImage } from '../../hooks/useChekiImage';
 import { useDirectoryIndex } from '../../hooks/useDirectoryIndex';
 import { buildSharePayload, SHARE_DEFAULT, shareFileName, type ShareFacts, type ShareLayout, type ShareVisibility } from '../../lib/chekiShare';
 import { chekiMemberGroup, nameOn } from '../../domain/member';
-import { downloadDataUrl, shareContent } from '../../lib/platform';
+import { savePhoto, shareContent } from '../../lib/platform';
 import { drawShareCard } from './imageTools';
 import { kindLabel } from './labels';
 import s from './cheki.module.css';
@@ -94,12 +94,12 @@ function ShareBody({ c }: { c: Cheki }) {
   const toBlob = (cv: HTMLCanvasElement) => new Promise<Blob | null>((res) => cv.toBlob(res, 'image/png'));
   const ready = drawn && !drawError && result.current?.key === drawKey;
 
-  const save = () => {
+  const save = async () => {
     try {
       const cv = current();
       if (!cv) return;
-      downloadDataUrl(cv.toDataURL('image/png'), filename);
-      toast('画像を保存しました（ダウンロード）');
+      await savePhoto(cv.toDataURL('image/png'), filename);
+      toast('画像を保存しました');
     } catch {
       toast('画像を保存できませんでした');
     }
